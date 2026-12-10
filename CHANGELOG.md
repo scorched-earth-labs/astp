@@ -10,6 +10,7 @@ All notable changes to ASTP (the AI State Tree Protocol). Version numbering foll
   - **CIA-003:** the `DECLARED → IN_PROGRESS` auto-transition is recorded by the first `EXECUTION_RECORDED`. No separate event is emitted.
   - **WF-004:** `close_workflow` accepts only the three terminal states. A repeat close changes nothing and emits no second `WORKFLOW_CLOSED`. A repeat close reported as a no-op must be marked as one and must carry the stored `status_updated_at`. Each of these rules adds a failure condition.
   - **L3-010:** a close after the freeze must write exactly one `WORKFLOW_CLOSED` event.
+  - **L3-010:** a close whose Episode does not exist fails as not found and writes nothing. That is not the frozen-Episode refusal L3-I6 forbids.
   - **WF-006:** a verifier SHOULD report non-terminal workflows that have no close event as open, with their age. Age MUST NOT affect any verdict.
 
 ## [7.0.0] — 2026-10-20
