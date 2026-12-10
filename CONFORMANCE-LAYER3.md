@@ -20,7 +20,7 @@ Layer 3 is the forensic provenance layer: `WorkflowDeclaration`, `ExecutionNode`
 
 These vectors are **cross-implementation-consistency** vectors: they assert canonical *field inclusion and ordering* and behavioral invariants, not hardcoded golden-hash values. Per SPEC §21 §8, the hash **byte-form is left open at the protocol layer** — each implementation chooses a serialization (SHA3-256 length-prefixed concatenation, SHA-256 canonical JSON, or other) and MUST be internally consistent. Two conforming implementations that adopt the *same* documented serialization MUST produce identical bytes for identical inputs; two implementations that adopt *different* serializations legitimately produce different hashes. What every conforming implementation MUST agree on is **which fields contribute, in what order** (W-L3-2).
 
-Vectors are organized to match the reference deployment's adapter guide, `IMPLEMENTATION-LAYER3.md` (which lives with that adapter):
+Vectors are organized by the part of SPEC §21 they test:
 
 | Scope | Description | Vector Prefix |
 |-------|-------------|---------------|
@@ -41,7 +41,7 @@ All hex values lowercase. All string fields UTF-8.
 **WF-001** — `WorkflowDeclaration` content hash — field order
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §4, §21 §8 (W-L3-1, W-L3-2)
-- **Description:** `compute_workflow_declaration_content_hash()` MUST canonicalize, in this exact order: `node_id`, `node_type`, `schema_version`, `episode_id`, `intention_id`, `mandate_id`, `workflow_name`, `workflow_version`, `declared_by`, `declared_at`, `input_context`, `expected_outputs`, `timeout_ms`. It MUST exclude `status`, `status_updated_at`, `error_detail`, and `content_hash` itself.
+- **Description:** The `WorkflowDeclaration` content-hash input MUST contain, in this exact order: `node_id`, `node_type`, `schema_version`, `episode_id`, `intention_id`, `mandate_id`, `workflow_name`, `workflow_version`, `declared_by`, `declared_at`, `input_context`, `expected_outputs`, `timeout_ms`. It MUST NOT contain `status`, `status_updated_at`, `error_detail`, or `content_hash` itself.
 - **Verification Protocol:** Cross-implementation consistency check. Two implementations sharing a documented serialization MUST produce identical bytes for the same input tuple; every conforming implementation MUST agree on the field set and order.
 - **Failure Condition:** Any excluded field contributes to the hash; any listed field is missing or reordered; wrong integer/UUID/datetime encoding.
 
@@ -63,8 +63,8 @@ All hex values lowercase. All string fields UTF-8.
 **WF-004** — Status transition legality
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §10
-- **Description:** `enforce_workflow_status_transition()` MUST permit exactly: `DECLARED → {IN_PROGRESS, INTERRUPTED}` and `IN_PROGRESS → {COMPLETED, FAILED, INTERRUPTED}`. `COMPLETED`, `FAILED`, and `INTERRUPTED` are terminal — no outbound transition is permitted. Illegal transitions MUST raise, not silently no-op.
-- **Verification Protocol:** For each (from, to) pair, assert permitted pairs succeed and all others raise `Layer3GovernanceError`.
+- **Description:** `WorkflowDeclaration.status` (SPEC §21 §10) MUST permit exactly these transitions: `DECLARED → {IN_PROGRESS, INTERRUPTED}` and `IN_PROGRESS → {COMPLETED, FAILED, INTERRUPTED}`. `COMPLETED`, `FAILED`, and `INTERRUPTED` are terminal — no outbound transition is permitted. Any other transition MUST be refused. The refusal MUST be reported to the caller as a failure, and the refused transition writes nothing. It MUST NOT be treated silently as a no-op. The one exception is a repeat close that asks for the status already stored, which the paragraphs below cover.
+- **Verification Protocol:** For each (from, to) pair of `WorkflowStatus` values, attempt the transition. Assert that each permitted pair succeeds. Assert that every other pair is refused: the caller receives a failure, the stored `status`, `status_updated_at` and `error_detail` are unchanged, and no audit event is emitted for the attempt. A repeat close that asks for the status already stored is checked under the paragraphs below instead.
 - **Failure Condition:** A transition out of a terminal state is admitted, or a non-listed transition succeeds.
 
 `close_workflow` MUST accept only `COMPLETED`, `FAILED` or `INTERRUPTED` as `final_status`. A close requesting any other status MUST be refused. A close against a workflow already in a terminal state MUST NOT change `status`, `status_updated_at` or `error_detail`, and MUST NOT emit a second `WORKFLOW_CLOSED` event. Whether a repeat close with the same status is reported as a no-op or refused is implementation-defined. A different status MUST be refused.
@@ -95,7 +95,7 @@ The result of an accepted `close_workflow` MUST let the caller tell a close that
 **EX-001** — `ExecutionNode` content hash — field order
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §5, §21 §8 (W-L3-1, W-L3-2)
-- **Description:** `compute_execution_node_content_hash()` MUST canonicalize, in this exact order: `node_id`, `node_type`, `schema_version`, `workflow_id`, `episode_id`, `sequence_index`, `step_name`, `agent_id`, `executed_at`, `duration_ms`, `input_state`, `output_state`, `status`, `error_detail`, `error_type`. It MUST exclude **only** `content_hash` itself.
+- **Description:** The `ExecutionNode` content-hash input MUST contain, in this exact order: `node_id`, `node_type`, `schema_version`, `workflow_id`, `episode_id`, `sequence_index`, `step_name`, `agent_id`, `executed_at`, `duration_ms`, `input_state`, `output_state`, `status`, `error_detail`, `error_type`. It MUST NOT contain `content_hash` itself, and it MUST NOT leave out any other field.
 - **Verification Protocol:** Cross-implementation consistency check; field set + order agreement.
 - **Failure Condition:** Any field except `content_hash` is excluded; wrong order.
 
@@ -122,7 +122,7 @@ The result of an accepted `close_workflow` MUST let the caller tell a close that
 **SK-001** — `SkillInvocation` content hash — field order
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §6, §21 §8 (W-L3-1, W-L3-2)
-- **Description:** `compute_skill_invocation_content_hash()` MUST canonicalize, in this exact order: `node_id`, `node_type`, `schema_version`, `execution_node_id`, `workflow_id`, `episode_id`, `skill_id`, `skill_source`, `skill_version`, `invoked_by`, `invoked_at`, `duration_ms`, `input_parameters`, `output_result`, `status`, `error_detail`. It MUST exclude `registry_id` and `content_hash` itself.
+- **Description:** The `SkillInvocation` content-hash input MUST contain, in this exact order: `node_id`, `node_type`, `schema_version`, `execution_node_id`, `workflow_id`, `episode_id`, `skill_id`, `skill_source`, `skill_version`, `invoked_by`, `invoked_at`, `duration_ms`, `input_parameters`, `output_result`, `status`, `error_detail`. It MUST NOT contain `registry_id` or `content_hash` itself.
 - **Verification Protocol:** Cross-implementation consistency check; field set + order agreement.
 - **Failure Condition:** `registry_id` contributes to the hash; any listed field is missing or reordered.
 
@@ -167,7 +167,7 @@ The result of an accepted `close_workflow` MUST let the caller tell a close that
 **CIA-003** — Audit event emission before durability (W-L3-4)
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §11 (W-L3-4)
-- **Description:** Each Layer 3 node creation and each `WorkflowDeclaration.status` mutation MUST emit its corresponding audit event into the append-only, hash-chained log **before** the operation is considered durable. Each record hash-chains via `prev_audit_hash`; the chain-key dimension is a documented implementation choice (the reference implementation in Ignis OS — Scorched Earth Labs' agent runtime, the first consumer of this protocol — uses `episode_id`). The `DECLARED → IN_PROGRESS` auto-transition (WF-005) is atomic with the workflow's first `ExecutionNode` write, and its corresponding audit event is that write's `EXECUTION_RECORDED`. No separate event is emitted for it. A verifier MUST treat the first `EXECUTION_RECORDED` for a `workflow_id` as the record of the transition.
+- **Description:** Each Layer 3 node creation and each `WorkflowDeclaration.status` mutation MUST emit its corresponding audit event into the append-only, hash-chained log **before** the operation is considered durable. Each record hash-chains via `prev_audit_hash`; the chain-key dimension is an implementation choice, which the `ConformanceDeclaration` documents (SPEC §21 §11). The `DECLARED → IN_PROGRESS` auto-transition (WF-005) is atomic with the workflow's first `ExecutionNode` write, and its corresponding audit event is that write's `EXECUTION_RECORDED`. No separate event is emitted for it. A verifier MUST treat the first `EXECUTION_RECORDED` for a `workflow_id` as the record of the transition.
 - **Failure Condition:** A durable Layer 3 write with no preceding audit event, or an audit chain whose recomputed `prev_audit_hash` linkage is broken.
 
 **CIA-004** — Audit event required-field completeness
@@ -287,9 +287,9 @@ The Behavioral tier is **NOT REQUIRED** for protocol conformance; the audit-the-
 ## 9. Cross-Reference
 
 - **SPEC.md §21** — normative protocol surface (v3.2.1); §2 Spine isolation, §3 CIA / G-36, §4–§6 schemas, §7 edges, §8 hash preimages, §9 immutability, §10 state machine, §11 audit registry, §12 three-tier conformance, Appendix B conformance checklist.
-- **IMPLEMENTATION-LAYER3.md** — the reference deployment's adapter guide (non-normative; shipped with that adapter, not with the protocol): exact hash-preimage field orders, one storage layout, the reference CIA.
+- **IMPLEMENTATION-LAYER3.md** — the reference deployment's adapter guide (non-normative; shipped with that adapter, not with the protocol). It describes one storage layout and one way of designating and enforcing a CIA. The hash-input field orders it uses are the ones WF-001, EX-001 and SK-001 require; where it and this document differ, this document governs.
 - **CONFORMANCE-BFM.md** — Branch/Fork/Merge conformance vectors (§19).
-- Ground-truth code: `astp/core/workflow_execution.py` (schemas + `compute_*_content_hash` functions), `astp/core/hash_canonical.py` (reference canonicalizer), `astp/core/branching.py` (`CognitiveDeltaType` Layer 3 audit values).
+- Reference implementation (non-normative): `astp/core/workflow_execution.py` (Layer 3 schemas and content-hash functions), `astp/core/hash_canonical.py` (canonicalizer), `astp/core/branching.py` (the Layer 3 `CognitiveDeltaType` audit values). Where the code and this document differ, this document governs.
 
 ---
 
