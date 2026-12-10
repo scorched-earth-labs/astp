@@ -6,7 +6,9 @@ All notable changes to ASTP (the AI State Tree Protocol). Version numbering foll
 
 ### Changed
 - [`CONFORMANCE-LAYER3.md`](./CONFORMANCE-LAYER3.md) (version number set at release):
-  - §8: corrects the Ignis OS reference choices. There is one CIA, `ignis_layer3_writer@<workspace_id>`, implemented twice behind one shared guard and audit-event builder. Each Episode's Layer 3 chain is keyed `layer3:<episode_id>`. `<workspace_id>` is the deployment's conformance workspace, never the per-Episode attribute. The `cia_identifier` declares the writer and does not prove origin.
+  - **CIA-001:** one CIA may write through more than one write path; every path must apply the declared enforcement mechanism and carry the same `cia_identifier`. A `cia_identifier` declares the writer and does not prove origin. If the declared mechanism does not itself stop other principals from writing to the Layer 3 store, the `ConformanceDeclaration` and any conformance claim made under it must say so. Adds a failure condition.
+  - **CIA-002:** a verifier establishes the principal from the `cia_identifier` and the CIA the `ConformanceDeclaration` names, never from any other field such as a per-Episode workspace attribute. A workspace qualifier in a `cia_identifier` identifies the workspace the declaration covers.
+  - §8: corrects the Ignis OS reference choices, stated without implementation internals: one CIA for all three node types, written through two write paths (`ignis_layer3_writer@<workspace_id>`); application-layer guards with audit detection; each Episode's Layer 3 chain keyed `layer3:<episode_id>`.
   - **CIA-003:** the `DECLARED → IN_PROGRESS` auto-transition is recorded by the first `EXECUTION_RECORDED`. No separate event is emitted.
   - **WF-004:** `close_workflow` accepts only the three terminal states. A repeat close changes nothing and emits no second `WORKFLOW_CLOSED`. A repeat close reported as a no-op must be marked as one and must carry the stored `status_updated_at`. Each of these rules adds a failure condition.
   - **L3-010:** a close after the freeze must write exactly one `WORKFLOW_CLOSED` event.
