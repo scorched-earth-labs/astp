@@ -5,6 +5,12 @@ All notable changes to ASTP (the AI State Tree Protocol). Version numbering foll
 ## [Unreleased]
 
 ### Changed
+- [`SPEC.md`](./SPEC.md) §21 (version number set at release), implementation-neutral wording:
+  - **§8 Form B** is marked as the reference implementation's choice, for illustration only. The claim that Layer 3 hashing follows §5's SHA3-256 commitment is removed, because §5.1 excludes Layer 3. The byte form, including the hash function, is the implementation's to choose and document.
+  - **§11:** the chain key is an implementation choice, with `episode_id` as an example rather than the reference's choice.
+  - **§3:** the CIA examples no longer cite the reference deployment.
+  - **§7:** the query-path MUST no longer points to an adapter guide for its patterns.
+  - **Appendices:** §21's appendices are renamed 21-A and 21-B, so they can't be confused with §20's Appendix A and Appendix B.
 - [`CONFORMANCE-LAYER3.md`](./CONFORMANCE-LAYER3.md) (version number set at release):
   - **CIA-001:** one CIA may write through more than one write path; every path must apply the declared enforcement mechanism and carry the same `cia_identifier`. A `cia_identifier` declares the writer and does not prove origin. If the declared mechanism does not itself stop other principals from writing to the Layer 3 store, the `ConformanceDeclaration` and any conformance claim made under it must say so. Adds a failure condition.
   - **CIA-002:** a verifier establishes the principal from the `cia_identifier` and the CIA the `ConformanceDeclaration` names, never from any other field such as a per-Episode workspace attribute. A workspace qualifier in a `cia_identifier` identifies the workspace the declaration covers.

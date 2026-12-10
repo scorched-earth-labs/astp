@@ -2864,7 +2864,7 @@ A second invariant governs **who** may write Layer 3:
 
 A CIA is a protocol-level role, not a specific implementation technology. The CIA for `WorkflowDeclaration` in a workspace may be:
 
-- An MCP server (as in the reference deployment — its adapter guide, `IMPLEMENTATION-LAYER3.md` §6.4, ships with that adapter),
+- A server process that agents reach over a tool protocol such as MCP,
 - An in-process module of a single-process implementation,
 - A network-attached daemon with cryptographic identity,
 - Any other entity that the workspace's `ConformanceDeclaration` names.
@@ -2876,7 +2876,7 @@ What matters is that **the CIA is unique** for a given (workspace, node type) pa
 - Cryptographic identity (writes are signed by the CIA's key; non-CIA writes fail signature verification).
 - Audit-detection (writes by non-CIA principals are admitted but flagged in the audit chain as `WIRE_VIOLATION`, which conforming verifiers reject).
 
-A workspace MAY designate **the same CIA for all three Layer 3 node types**, and the reference implementation does so. A workspace MAY also designate **distinct CIAs per node type** — for example, one authority writes WorkflowDeclarations under organizational policy review, while another writes ExecutionNodes from a high-throughput operational substrate. The protocol permits either; the audit chain records which CIA wrote each record (§11).
+A workspace MAY designate **the same CIA for all three Layer 3 node types**. A workspace MAY also designate **distinct CIAs per node type** — for example, one authority writes WorkflowDeclarations under organizational policy review, while another writes ExecutionNodes from a high-throughput operational substrate. The protocol permits either; the audit chain records which CIA wrote each record (§11).
 
 > **Conformance G-36 (CIA Declaration).** Every conforming workspace's `ConformanceDeclaration` MUST name the CIA for each Layer 3 node type, identify the enforcement mechanism, and commit to the chosen mechanism in the wire tier. Changes to CIA assignment are protocol events that MUST be recorded in the audit chain (event type: `CIA_DESIGNATION_CHANGED`, deferred to a future amendment if/when CIA changes prove non-rare).
 
@@ -3035,7 +3035,7 @@ All Layer 3 → Layer 1/2 references are by `node_id` (UUID). No Layer 3 field i
 | `INVOKED_WITHIN` | `SkillInvocation` | `ExecutionNode` | many-to-one | REQUIRED | Skill's step parent |
 | `SKILL_PRECEDES` | `SkillInvocation` | `SkillInvocation` | one-to-one | OPTIONAL | Skill chaining within a step |
 
-The edge **names** above are normative at the protocol level. Edge **storage format** is adapter-defined: implementations using a graph database MAY store them as native edges; implementations using a relational database MAY store them as foreign keys; implementations using a document store MAY store them as embedded reference arrays. Whatever the storage, conforming implementations MUST expose query paths equivalent to the seven edges (see Appendix A for reference patterns).
+The edge **names** above are normative at the protocol level. Edge **storage format** is adapter-defined: implementations using a graph database MAY store them as native edges; implementations using a relational database MAY store them as foreign keys; implementations using a document store MAY store them as embedded reference arrays. Whatever the storage, conforming implementations MUST expose query paths equivalent to the seven edges. (Appendix 21-A, which is non-normative, points to one adapter's query patterns.)
 
 **Edge property normativity.** Edge property *names* are normative where given (e.g., `PRECEDES` carries `sequence_gap: Integer` and `edge_type: SEQUENTIAL | CONDITIONAL | PARALLEL`). Edge property *types* are normative. Additional implementation-specific edge properties are permitted but MUST NOT alter the semantics of the seven core edges.
 
@@ -3069,15 +3069,15 @@ preimage = (
 content_hash = SHA3-256(preimage).hex()
 ```
 
-**Form B — Ordered JSON, used by the reference implementation (with SHA3-256):**
+**Form B — Ordered JSON (SHA3-256).** This is the reference implementation's choice, shown for illustration only.
 
 ```
-payload = {field: value for each immutable field, in the declared preimage order}
-canonical = json.dumps(payload, sort_keys=False, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-content_hash = SHA3-256(canonical).hex()
+payload      = JSON object of the immutable-and-hashable fields, keys in the declared preimage order
+canonical    = UTF-8 bytes of payload, no insignificant whitespace, non-ASCII characters unescaped
+content_hash = SHA3-256(canonical), lowercase hex
 ```
 
-(The reference implementation uses **SHA3-256** and **declared field order** — not SHA-256 or key-sorting — consistent with the protocol's SHA3-256 commitment in §5. Per this section the byte-form remains implementation-open; a different conforming implementation MAY choose SHA-256 or key-sorted JSON, provided it is internally consistent.)
+(Neither form is normative. SPEC §5.1 does not govern Layer 3 digests: under this section the byte form, including the hash function, is the implementation's to choose and to document under W-L3-3. Another conforming implementation MAY use, for example, SHA-256 or key-sorted JSON, provided it is internally consistent.)
 
 Both forms satisfy W-L3-1, W-L3-2, and W-L3-3. An implementation choosing Form A and an implementation choosing Form B will produce **different hashes for the same field values** — this is intentional and acceptable. Cross-implementation hash equivalence is not a protocol requirement at Layer 3; cross-implementation *verifiability* is, and is achieved via the documented serialization, not via a single canonical hash function.
 
@@ -3143,7 +3143,7 @@ Layer 3 writes are anchored to the protocol's audit chain by four new `Cognitive
 | `SKILL_INVOKED` | `SkillInvocation` creation | `skill_invocation_id`, `execution_node_id`, `workflow_id`, `episode_id`, `skill_id`, `skill_source`, `invoked_by`, `invoked_at`, `status`, `content_hash`, `cia_identifier` | Audit store, append-only |
 | `WORKFLOW_CLOSED` | `close_workflow` operation (§10) | `workflow_id`, `final_status`, `status_updated_at`, `error_detail` (nullable), `cia_identifier` | Audit store, append-only |
 
-**Audit chain integrity.** Each Layer 3 audit event is hash-chained per the existing protocol convention: each record carries `prev_audit_hash` pointing at the preceding record in its chain, and records form an append-only sequence per workspace (or per chain-key as the implementation declares). The chain key for Layer 3 events MAY be the `episode_id` (reference implementation choice) or any other declared key, provided the implementation documents the choice in its `ConformanceDeclaration` and is consistent within a workspace.
+**Audit chain integrity.** Each Layer 3 audit event is hash-chained per the existing protocol convention: each record carries `prev_audit_hash` pointing at the preceding record in its chain, and records form an append-only sequence per workspace (or per chain-key as the implementation declares). The chain key for Layer 3 events is an implementation choice (for example, the workspace or the `episode_id`), provided the implementation documents the choice in its `ConformanceDeclaration` and is consistent within a workspace.
 
 **`cia_identifier` is mandatory in every Layer 3 audit event.** The principal that performed the write — the workspace's designated CIA for that node type — MUST be recorded. This is what makes the sole-writer principle (§3) verifiable: a verifier walking the audit chain can confirm that every L3 write was performed by the declared CIA, and that no other principal contributed.
 
@@ -3186,13 +3186,13 @@ Three protocol surfaces touched by this amendment are explicitly deferred to fut
 
 ---
 
-### Appendix A — Reference Adapter Notes (Non-Normative)
+### Appendix 21-A — Reference Adapter Notes (Non-Normative)
 
 This specification does not describe any particular storage provider. One complete adapter path for Layer 3 — edge storage, suggested indexes, forensic query patterns, and how a deployment designates and enforces its Cognitive Implementation Authority — is described in the reference deployment's adapter guide (`IMPLEMENTATION-LAYER3.md` §6), which ships with that adapter rather than with this specification. That material is non-normative: conforming implementations need not adopt any of it.
 
 ---
 
-### Appendix B — Conformance Checklist
+### Appendix 21-B — Conformance Checklist
 
 A conforming Layer 3 implementation MUST:
 
