@@ -4,6 +4,14 @@ All notable changes to ASTP (the AI State Tree Protocol). Version numbering foll
 
 ## [Unreleased]
 
+### Changed
+- [`CONFORMANCE-LAYER3.md`](./CONFORMANCE-LAYER3.md) (version number set at release):
+  - §8: corrects the Ignis OS reference choices. There is one CIA, `ignis_layer3_writer@<workspace_id>`, implemented twice behind one shared guard and audit-event builder. Each Episode's Layer 3 chain is keyed `layer3:<episode_id>`. `<workspace_id>` is the deployment's conformance workspace, never the per-Episode attribute. The `cia_identifier` declares the writer and does not prove origin.
+  - **CIA-003:** the `DECLARED → IN_PROGRESS` auto-transition is recorded by the first `EXECUTION_RECORDED`. No separate event is emitted.
+  - **WF-004:** `close_workflow` accepts only the three terminal states. A repeat close changes nothing and emits no second `WORKFLOW_CLOSED`. A repeat close reported as a no-op must be marked as one and must carry the stored `status_updated_at`. Each of these rules adds a failure condition.
+  - **L3-010:** a close after the freeze must write exactly one `WORKFLOW_CLOSED` event.
+  - **WF-006:** a verifier SHOULD report non-terminal workflows that have no close event as open, with their age. Age MUST NOT affect any verdict.
+
 ## [7.0.0] — 2026-10-20
 
 **MAJOR.** G-1 governs Layer 3 writes. Ratified in Episode of Record `a2aa7ef2-8775-4ad7-964e-9678f712796b` (sealed 2026-10-20 under `spine_algorithm_version` 3, `episode_root_hash` `1776e2187ad370af8ccdbf3a495fdacb164422e7c9e6dee414b687f58236a2f9`), which ratifies `SPEC.md` 7.0.0 as a whole document by content digest `51d1584879142baaee123e732a76310d7f8ccb96f3790001755a79c7a23cb6ab`, together with `PROTOCOL-CONFORMANCE.md` 1.1.0 and `PATENTS.md` 1.1.0 ([`docs/RATIFICATION-7.0.0.md`](./docs/RATIFICATION-7.0.0.md)). None of the three files is edited after the seal, so for each the ratified digest and the published digest are one value, and for `SPEC.md` it is also the digest `PATENTS.md` §4.1 pledges against. It is MAJOR because an implementation that accepted Layer 3 writes against a frozen Episode was conformant to the letter of 6.0.2 and is not conformant to 7.0.0; such an implementation must re-check its conformance. No construction, preimage or vector of Layers 1 and 2 changes, and nothing sealed under any earlier version is affected.

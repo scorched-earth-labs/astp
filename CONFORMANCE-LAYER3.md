@@ -67,6 +67,14 @@ All hex values lowercase. All string fields UTF-8.
 - **Verification Protocol:** For each (from, to) pair, assert permitted pairs succeed and all others raise `Layer3GovernanceError`.
 - **Failure Condition:** A transition out of a terminal state is admitted, or a non-listed transition succeeds.
 
+`close_workflow` MUST accept only `COMPLETED`, `FAILED` or `INTERRUPTED` as `final_status`. A close requesting any other status MUST be refused. A close against a workflow already in a terminal state MUST NOT change `status`, `status_updated_at` or `error_detail`, and MUST NOT emit a second `WORKFLOW_CLOSED` event. Whether a repeat close with the same status is reported as a no-op or refused is implementation-defined. A different status MUST be refused.
+
+**Failure Condition (added):** A terminal workflow's mutable fields change, or more than one `WORKFLOW_CLOSED` event exists for a `workflow_id`.
+
+The result of an accepted `close_workflow` MUST let the caller tell a close that took effect from a repeat close reported as a no-op. When the close takes effect, the result carries the `final_status` and `status_updated_at` written in the same transaction as the `WORKFLOW_CLOSED` event. When a repeat close with the same status is reported as a no-op, the result MUST mark it as such (for example, `already_closed: true`) and MUST carry the stored `final_status` and the stored `status_updated_at`, not the time of the repeat request. A refused close returns the refusal and no close result. A caller or verifier MUST NOT treat a no-op result as evidence of a second close.
+
+**Failure Condition (added):** A repeat close is reported in a form indistinguishable from a close that took effect, or reports a `status_updated_at` other than the stored one.
+
 **WF-005** — Auto-transition on first execution write
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §10
@@ -76,7 +84,7 @@ All hex values lowercase. All string fields UTF-8.
 **WF-006** — Two distinct `INTERRUPTED` states are distinguishable
 - **Class:** RECOMMENDED
 - **Spec Reference:** §21 §10
-- **Description:** A conforming verifier SHOULD distinguish `status == INTERRUPTED` with **zero** ExecutionNodes ("declared, never started") from `status == INTERRUPTED` with **one or more** ExecutionNodes ("started, terminated mid-execution"). Neither is a schema violation; both are valid forensic states.
+- **Description:** A conforming verifier SHOULD distinguish `status == INTERRUPTED` with **zero** ExecutionNodes ("declared, never started") from `status == INTERRUPTED` with **one or more** ExecutionNodes ("started, terminated mid-execution"). Neither is a schema violation; both are valid forensic states. A conforming verifier SHOULD report a workflow whose status is not one of the terminal states defined in WF-004 (`COMPLETED`, `FAILED`, `INTERRUPTED`), and which has no `WORKFLOW_CLOSED` event, as **open**, with its age, and not as a violation. Age is reported for visibility only and MUST NOT affect any verdict, so that verification results do not depend on when the verifier runs. Being open is a valid state. Leaving it open indefinitely is an operational matter, not a wire-tier one.
 
 ---
 
@@ -159,7 +167,7 @@ All hex values lowercase. All string fields UTF-8.
 **CIA-003** — Audit event emission before durability (W-L3-4)
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §11 (W-L3-4)
-- **Description:** Each Layer 3 node creation and each `WorkflowDeclaration.status` mutation MUST emit its corresponding audit event into the append-only, hash-chained log **before** the operation is considered durable. Each record hash-chains via `prev_audit_hash`; the chain-key dimension is a documented implementation choice (the reference implementation in Ignis OS — Scorched Earth Labs' agent runtime, the first consumer of this protocol — uses `episode_id`).
+- **Description:** Each Layer 3 node creation and each `WorkflowDeclaration.status` mutation MUST emit its corresponding audit event into the append-only, hash-chained log **before** the operation is considered durable. Each record hash-chains via `prev_audit_hash`; the chain-key dimension is a documented implementation choice (the reference implementation in Ignis OS — Scorched Earth Labs' agent runtime, the first consumer of this protocol — uses `episode_id`). The `DECLARED → IN_PROGRESS` auto-transition (WF-005) is atomic with the workflow's first `ExecutionNode` write, and its corresponding audit event is that write's `EXECUTION_RECORDED`. No separate event is emitted for it. A verifier MUST treat the first `EXECUTION_RECORDED` for a `workflow_id` as the record of the transition.
 - **Failure Condition:** A durable Layer 3 write with no preceding audit event, or an audit chain whose recomputed `prev_audit_hash` linkage is broken.
 
 **CIA-004** — Audit event required-field completeness
@@ -233,8 +241,8 @@ All hex values lowercase. All string fields UTF-8.
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §9 (L3-I6, L3-I3); §21 §10
 - **Description:** The check is made on each write. A workflow declared while its Episode was open gets no exemption: once the Episode freezes, further `ExecutionNode` and `SkillInvocation` writes MUST be refused, nodes written before the freeze MUST be unchanged, and closing the workflow MUST still succeed.
-- **Verification Protocol:** Declare a workflow against an `ACTIVE` Episode; record one step and one skill invocation; record their `content_hash` values. Move the Episode to a frozen state (once with `CLOSED`, once with `SEALED`). Attempt a further step and a further skill invocation against the earlier step; assert each is refused with the distinguishable condition. Assert exactly one `ExecutionNode` and one `SkillInvocation` exist, with their original `content_hash` values. Close the workflow with a terminal status; assert the status transition is written.
-- **Failure Condition:** A step or skill invocation is written after the freeze; an earlier node is altered or removed; `close_workflow` is refused.
+- **Verification Protocol:** Declare a workflow against an `ACTIVE` Episode; record one step and one skill invocation; record their `content_hash` values. Move the Episode to a frozen state (once with `CLOSED`, once with `SEALED`). Attempt a further step and a further skill invocation against the earlier step; assert each is refused with the distinguishable condition. Assert exactly one `ExecutionNode` and one `SkillInvocation` exist, with their original `content_hash` values. Close the workflow with a terminal status; assert the status transition is written. After the close, assert that exactly one `WORKFLOW_CLOSED` event for the workflow exists in the Layer 3 audit chain, carrying the requested `final_status` and the `cia_identifier`. Freezing or sealing the Episode does not close or freeze its Layer 3 chain (L3-I1).
+- **Failure Condition:** A step or skill invocation is written after the freeze; an earlier node is altered or removed; `close_workflow` is refused; the close is written without its `WORKFLOW_CLOSED` event.
 
 ---
 
@@ -272,7 +280,7 @@ Implementation passes all **REQUIRED** vectors in sections 2–6 and the governa
 
 Level 1 plus all **RECOMMENDED** vectors, plus the SPEC §21 §12 **Behavioral tier** audit-the-decision documentation obligations: the implementation MUST document, in its `ConformanceDeclaration`, its chosen **hash byte serialization** (W-L3-3, in enough detail that an independent verifier can reproduce any node's hash from its field values), its **`skill_source` vocabulary**, its **CIA enforcement mechanism**, its **audit chain-key dimension**, and its **edge storage representation**. These choices are unconstrained by the protocol but MUST be recorded.
 
-The Behavioral tier is **NOT REQUIRED** for protocol conformance; the audit-the-decision pattern requires only that each choice be documented, not that any particular choice be made. The Ignis OS reference chooses: SHA3-256 over field-ordered canonical JSON, the four `ignis_*` MCP tools as the sole CIA write path (`cia_identifier = ignis_mcp_server@<workspace_id>`), `episode_id` as the audit chain key, and native graph relationships for the seven edges.
+The Behavioral tier is **NOT REQUIRED** for protocol conformance; the audit-the-decision pattern requires only that each choice be documented, not that any particular choice be made. The Ignis OS reference chooses: SHA3-256 over field-ordered canonical JSON; a single CIA for all three Layer 3 node types, `cia_identifier = ignis_layer3_writer@<workspace_id>`, which names the Ignis Layer 3 write path as one logical principal implemented twice (the `ignis_*` MCP tools used by executors, and `Neo4jLayer3Writer` used by the runtime), with both implementations calling one shared guard and one shared audit-event builder; application-layer guards with audit detection (`WIRE_VIOLATION`) as the CIA enforcement mechanism; `episode_id` as the audit chain-key dimension, with each Episode's Layer 3 chain keyed `layer3:<episode_id>` and so kept distinct from its Layer 1/2 chains; and native graph relationships for the seven edges. In the `cia_identifier`, `<workspace_id>` is the conformance workspace that the deployment's `ConformanceDeclaration` names, one value per deployment. It is not the per-Episode `workspace_id` attribute, which may vary between Episodes or be absent, and a verifier MUST NOT derive the principal from it. The `cia_identifier` is a declaration of the writer, not a proof of origin: while processes other than the writer can reach the database credentials, a conformance claim under this mechanism MUST say so.
 
 ---
 
