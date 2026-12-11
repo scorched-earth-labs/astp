@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "astp"
-version = "3.0.0"
-description = "Reference implementation of ASTP 7.0.0 (AI State Tree Protocol) — a cognitive persistence protocol for multi-agent AI systems"
+version = "3.0.1"
+description = "Reference implementation of ASTP 7.0.1 (AI State Tree Protocol) — a cognitive persistence protocol for multi-agent AI systems"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE.txt", "NOTICE"]

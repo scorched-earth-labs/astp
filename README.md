@@ -164,6 +164,8 @@ import astp
 
 ## Status
 
+**7.0.1.** Errata to 7.0.0: §21 (Layer 3) now states its requirements without naming any implementation. No requirement changes, so an implementation conformant to 7.0.0 is conformant to 7.0.1. As a PATCH it was released by pull request and is not separately ratified; the patent pledge and the conformance definition identify 7.0.0 by its digest. Package 3.0.1 names the protocol version.
+
 **7.0.0.** The protocol is ratified at 7.0.0 (Episode of Record `a2aa7ef2-8775-4ad7-964e-9678f712796b`, [`docs/RATIFICATION-7.0.0.md`](https://github.com/scorched-earth-labs/astp/blob/main/docs/RATIFICATION-7.0.0.md)): rule G-1, which already stopped Segments and Signals being written to a closed Episode, now governs Layer 3 as well. A workflow cannot be declared, nor its steps or skill invocations recorded, against an Episode that is frozen or sealed, checked on each write (§21 §9, L3-I6). Layer 3 is outside every hash the seal commits, so the seal could not catch such a write; the guard is the only enforcement. Nothing sealed under an earlier version changes. The reference deployment has enforced it since 2026-10-17; package 3.0.0 names the protocol version.
 
 Earlier releases (each is in [`CHANGELOG.md`](https://github.com/scorched-earth-labs/astp/blob/main/CHANGELOG.md)):
