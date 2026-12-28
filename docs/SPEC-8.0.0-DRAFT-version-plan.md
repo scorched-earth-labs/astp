@@ -1,6 +1,6 @@
 # ASTP 8.0.0 — Version Plan and Prefix Registry (Draft)
 
-**Version:** 8.0.0-draft.4
+**Version:** 8.0.0-draft.5
 **Status:** Draft for review — **not ratified, not normative.** Nothing here applies to any existing seal.
 **Authors:** Scorched Earth Labs
 **Date:** 2026-12-28
@@ -9,7 +9,7 @@
 
 ## 1. One release
 
-8.0.0 carries four groups of change: author and reasoner capture, the codicil chain, Layer 3 lineage, and the ledger rules. It is MAJOR because the first three change hash preimages (`VERSIONING.md`). All of it is ratified in one Episode of Record.
+8.0.0 carries six groups of change: author and reasoner capture, the codicil chain, Layer 3 timing, Layer 3 shape with erasable content, post-quantum signatures, and the ledger rules. It is MAJOR because all but the last change hash preimages (`VERSIONING.md`). All of it is ratified in one Episode of Record.
 
 | Document | Change |
 |---|---|
@@ -64,6 +64,19 @@ An open Episode may hold structural nodes whose spine-state fields were computed
 | `CODICIL_ADOPTION:v1:` | The codicils an Episode already held when its chain began | Codicil |
 | `ERASURE_TOMBSTONE:v2:` | Witness of an erasure: context entry, author or component | Codicil |
 | `EXCLUSION:v3:` | Exclusion set over `hash_version` 3 leaf hashes | Seal |
+| `WEIGHTS_FILE_SET:v1:` | Digest of a set of weight files | Reasoner additions |
+| `EXECUTION_EVIDENCE_ENTRY:v1:` | One piece of evidence about a run | Reasoner additions |
+| `EXECUTION_EVIDENCE:v1:` | The evidence bound to a Segment or step | Reasoner additions |
+| `LAYER3_CONTENT:v1:` | Plain commitment to Layer 3 content | Shape |
+| `LAYER3_CONTENT_SALTED:v1:` | Salted commitment to Layer 3 content | Shape |
+| `LAYER3_METHOD_KEY:v1:` | Comparable key for a method | Shape |
+| `SIGNATURE_ENTRY:v1:` | One signature, its scheme and its key | Signatures |
+| `HITL_NODE:v3:` | A human gate with its signatures | Signatures |
+| `HITL_CONTEXT:v3:` | A gate's invocation | Signatures |
+| `HITL_RESOLUTION:v3:` | A gate's resolution | Signatures |
+| `HITL_TEXT:v1:` | Salted commitment to a gate's context or rationale | Signatures |
+| `SIGNATURE_RENEWAL:v1:` | Proof that earlier signatures existed | Signatures |
+| `SIGNATURE_RENEWAL_BATCH:v1:` | Many renewals under one root | Signatures |
 
 Three byte forms have no prefix here:
 

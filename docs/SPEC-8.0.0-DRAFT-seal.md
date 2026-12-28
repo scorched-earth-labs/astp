@@ -1,6 +1,6 @@
 # ASTP 8.0.0 — Seal Construction Version 4 (Draft)
 
-**Version:** 8.0.0-draft.4
+**Version:** 8.0.0-draft.5
 **Status:** Draft for review — **not ratified, not normative.**
 **Authors:** Scorched Earth Labs
 **Date:** 2026-12-28
@@ -13,7 +13,8 @@
 leaf_hash = SHA3-256( "LEAF_HASH:v3:"
                       ‖ UUID(node_id) ‖ STRING(node_type) ‖ STRING(schema_version)
                       ‖ UINT(sequence_index) ‖ HASH(content_hash) ‖ UUID|NULL(parent_node_id)
-                      ‖ HASH(author_commitment) ‖ HASH|NULL(author_salt_id) ‖ HASH|NULL(descriptor_hash) )
+                      ‖ HASH(author_commitment) ‖ HASH|NULL(author_salt_id) ‖ HASH|NULL(descriptor_hash)
+                      ‖ HASH|NULL(evidence_hash) )
 ```
 
 The first six fields are version 2's, unchanged. Every Segment written under 8.0.0 gets this leaf at creation. Version 3 applies to Segments only, including the two Segment types of §5. Other node types keep `hash_version` 2.
@@ -25,6 +26,7 @@ The first six fields are version 2's, unchanged. Every Segment written under 8.0
 | `author_commitment` | Yes | Written once |
 | `author_salt_id` | Yes | Written once |
 | `descriptor_hash` | Yes | Written once |
+| `evidence_hash` | Yes | Written once |
 | `author_salt_ref` | No | Nulled on erasure |
 | `author_erasure_state` | No | `present`, then `tombstoned` |
 | `authored_by` | No | Now nullable; nulled on erasure |
@@ -44,12 +46,12 @@ Every version 3 leaf input has a defined value:
 |---|---|
 | The six version 2 fields | As stored |
 | `author_commitment` | Computed from the stored `authored_by` |
-| `author_salt_id` | From that author's one salt in this Episode; NULL if the plain form is allowed |
-| `descriptor_hash` | NULL |
+| `author_salt_id` | From that author's one salt in this Episode; never NULL |
+| `descriptor_hash`, `evidence_hash` | NULL |
 
 **One assignment per Episode.** The author values of all its older Segments, ephemeral ones included, are assigned together at the Episode's first write under 8.0.0. That write may be a Segment, a structural node, a codicil, an erasure or the seal.
 
-1. **One salt and one form per author.** The form, plain or salted, is chosen once per author per Episode. The author's new Segments in that Episode use the same form and salt.
+1. **One salt per author.** Older Segments always use the salted form. The author's new Segments in that Episode use the same salt, so an agent or system with older Segments there stays salted.
 2. **Stored before use.** The values are stored before any version 4 root is computed. A retry reuses them.
 3. **Exclusive.** Only one assignment can succeed for an Episode. A concurrent writer uses the stored result.
 4. **Recorded.** It writes an audit record, `AUTHOR_COMMITMENT_ASSIGNED`, listing Segment identifiers, commitments and salt identifiers. It leaves `human_actor` unset, and its `agent_id` and `session_id` name the writing component, never a person.
@@ -85,6 +87,7 @@ content_hash = SHA3-256( "REASONER_STATEMENT:v1:"
 - **Recognition.** The leaf binds `node_type`, so the label cannot be changed. The verifier then recomputes this hash to validate the record.
 - **Leaf set.** `reasoner_statement`, and `erasure_tombstone` from the codicil draft, are Segments for §5.6 and G-1.
 - **Standing.** It is reported as a later claim by the statement's own author. It never changes how a descriptor or a change between Segments is read.
+- **Late evidence.** `component_type` may also be `execution_evidence` (reasoner additions, item 4).
 
 ## 6. Exclusion set
 
@@ -100,6 +103,7 @@ exclusion_hash = set( "EXCLUSION:v3:", hash_version 3 leaf hash of each EPHEMERA
 |---|---|---|---|---|
 | `4` | `hash_version` 3 leaf hash, `sequence_index` order | raw bytes, `TREE_LEAF:v2:` / `TREE_NODE:v2:` | `EXCLUSION:v3:` | version 3, unchanged |
 
+- **Human gates.** A gate raised under 8.0.0 enters the structural manifest by its `HITL_NODE:v3:` hash (signatures draft §4). One raised earlier keeps its version 2 hash.
 - **Live spine roots.** A structural node written under 8.0.0 records a version 4 spine root, labelled 4.
 - **Inclusion proofs (§9.2).** The form is unchanged. The seal version says which leaf hash is being proven.
 - **Verifier.** It rebuilds the root from stored fields alone, before and after an erasure. If the salt still exists, it also checks that each author commitment opens to the stored `authored_by`. A mismatch is reported as an author-binding failure, separate from a root failure. It checks that a named descriptor record rehashes to `descriptor_hash`; a missing record is reported and does not fail the root.
@@ -110,18 +114,18 @@ Destroying the salt removes the author from the Segments. These places still hol
 
 | Place | Field | In the Episode root |
 |---|---|---|
-| Concluded human gate (§4.6) | `resolved_by`, and any name in `rationale` or `context_json` | **Yes** |
+| Human gate raised before 8.0.0 (§4.6) | `resolved_by`, and any name in `rationale` or `context_json` | **Yes** |
 | Aside (§19.4) | `initiated_by_human` | No |
 | Audit record (§8.1) | `human_actor`, and `agent_id` or `session_id` if they identify a person | No |
 | Witness record (§16.4.2) | `witness_id` | No |
 | Context entry tombstone written before 8.0.0 (§4.9.3) | `erased_by` | No |
 
-`rationale` and `context_json` enter their preimages as text, with no content hash in between, so they cannot be erased as content. An implementation MUST report the gate limit when an erasure is requested.
+In those gates `rationale` and `context_json` enter their preimages as text, with no content hash in between, so they cannot be erased as content. An implementation MUST report the gate limit when an erasure is requested.
 
 `author_salt_id` survives. The name is gone, but which Segments one author wrote in that Episode remains visible.
 
 A name written in a Segment's own text is content, and is erased as content (§4.9.4).
 
-## 9. Deferred
+## 9. Human gates raised under 8.0.0
 
-Erasing a person from a human gate is not in 8.0.0 (decided by Devin, 2026-12-28). It needs new constructions for the resolver, `rationale` and `context_json` together, because replacing only the name would promise an erasure that does not hold. Adding it later needs seal version 5 and another MAJOR release.
+Their context and rationale are salted commitments and can be erased (signatures draft §4.1), and `resolved_by` is an opaque identifier. This replaces the earlier decision to leave gate erasure out of 8.0.0 (Devin, 2026-12-28).

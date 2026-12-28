@@ -23,7 +23,7 @@ A version 4 seal differs from version 3 in two inputs. Spine leaves are
 of content hashes. The tree, the manifests and the Episode root are unchanged.
 """
 
-from typing import Iterable, List, Optional
+from typing import Iterable, List, Optional, Tuple
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -45,6 +45,8 @@ REASONER_COMPONENT_ENTRY_V1 = b"REASONER_COMPONENT_ENTRY:v1:"
 REASONER_DESCRIPTOR_V1 = b"REASONER_DESCRIPTOR:v1:"
 REASONER_STATEMENT_V1 = b"REASONER_STATEMENT:v1:"
 EXCLUSION_V3 = b"EXCLUSION:v3:"
+EXECUTION_EVIDENCE_ENTRY_V1 = b"EXECUTION_EVIDENCE_ENTRY:v1:"
+EXECUTION_EVIDENCE_V1 = b"EXECUTION_EVIDENCE:v1:"
 
 SALT_LENGTH = 32
 AUTHOR_KINDS = frozenset({"agent", "human", "system"})
@@ -163,6 +165,19 @@ def compare_descriptors(a: Optional[Iterable[ReasonerComponent]], b: Optional[It
     return {t: compare_component(x.get(t), y.get(t)) for t in sorted(set(x) | set(y))}
 
 
+def compute_evidence_hash_v1(entries: Iterable[Tuple[str, str, Optional[str]]]) -> str:
+    """``(evidence_type, commitment, salt_id)`` for each piece of evidence about
+    one run. ASTP does not vouch for any of it."""
+    hashes = []
+    for kind, commitment, salt_id in entries:
+        if "/" not in kind or commitment is None:
+            raise ValueError("evidence has a namespace/name type and a commitment")
+        hashes.append(hash_fields(EXECUTION_EVIDENCE_ENTRY_V1, [(STRING, kind), (HASH, commitment), (HASH, salt_id)]))
+    if not hashes:
+        raise ValueError("no evidence is a NULL evidence_hash, not an empty list")
+    return hash_fields(EXECUTION_EVIDENCE_V1, [((LIST, HASH), sorted(hashes))])
+
+
 # ── a later claim about earlier Segments ────────────────────────────────────
 
 def compute_reasoner_statement_hash_v1(
@@ -193,12 +208,13 @@ class SegmentSealInputV4(BaseModel):
     author_commitment: str
     author_salt_id: Optional[str] = None
     descriptor_hash: Optional[str] = None
+    evidence_hash: Optional[str] = None
 
 
 def segment_leaf_hash_v3(s: SegmentSealInputV4) -> str:
     return compute_leaf_hash_v3(s.node_id, s.node_type, s.schema_version, s.sequence_index, s.content_hash, s.parent_node_id,
                                 author_commitment=s.author_commitment, author_salt_id=s.author_salt_id,
-                                descriptor_hash=s.descriptor_hash)
+                                descriptor_hash=s.descriptor_hash, evidence_hash=s.evidence_hash)
 
 
 def compute_exclusion_hash_v3(excluded_leaf_hashes: Iterable[str]) -> str:

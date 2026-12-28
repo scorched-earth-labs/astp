@@ -60,7 +60,9 @@ def build() -> dict:
     human, agent = "person-é", "agent-α"
     salt, eraser_salt, lab_salt = bytes(range(32)), bytes(range(32, 64)), bytes(range(64, 96))
     human_c, human_s = V.compute_author_commitment_v1(human, salt), V.compute_salt_id_v1(salt)
-    agent_c = V.compute_author_commitment_v1(agent)
+    agent_salt = bytes(range(96, 128))           # the agent has older Segments here, so it stays salted
+    agent_c, agent_s = V.compute_author_commitment_v1(agent, agent_salt), V.compute_salt_id_v1(agent_salt)
+    system_c = V.compute_author_commitment_v1("scheduler")
 
     P = V.ReasonerComponent
 
@@ -87,6 +89,9 @@ def build() -> dict:
     }
 
     # Segments 0..2 are older (no descriptor); then a human, the hosted agent and the local agent in turn.
+    evidence = [("example/tee-quote", V.compute_component_commitment_v1("example/tee-quote", b"quote-bytes"), None)]
+    evidence_hash = V.compute_evidence_hash_v1(evidence)
+
     def seg(s, i):
         who = i % 2 == 0
         d = None if i < 3 else descriptors["human"]["descriptor_hash"] if who else \
@@ -94,20 +99,22 @@ def build() -> dict:
         return V.SegmentSealInputV4(
             node_id=UUID(s["node_id"]), node_type=s["node_type"], schema_version=s["schema_version"], sequence_index=s["sequence_index"],
             content_hash=s["content_hash"], parent_node_id=UUID(s["parent_node_id"]),
-            author_commitment=human_c if who else agent_c, author_salt_id=human_s if who else None, descriptor_hash=d)
+            author_commitment=human_c if who else agent_c, author_salt_id=human_s if who else agent_s, descriptor_hash=d,
+            evidence_hash=evidence_hash if i == 5 else None)
 
     segments = [seg(s, i) for i, s in enumerate(b5["segments"])]
     n = len(segments)
     st_hash = V.compute_reasoner_statement_hash_v1(
-        segments[1].node_id, segments[5].node_id, agent_c, None, "base_weights", "example-tree-sha3-256", "attested",
+        segments[1].node_id, segments[5].node_id, agent_c, agent_s, "base_weights", "example-tree-sha3-256", "attested",
         V.compute_component_commitment_v1("base_weights", weights, digest_scheme="example-tree-sha3-256"), None)
     segments.append(V.SegmentSealInputV4(node_id=nid(0x501), node_type="reasoner_statement", schema_version="8.0.0", sequence_index=n + 2,
                                          content_hash=st_hash, parent_node_id=ep, author_commitment=human_c, author_salt_id=human_s,
                                          descriptor_hash=descriptors["human"]["descriptor_hash"]))
     same = H(b"PASS")
     ephemeral = [V.SegmentSealInputV4(node_id=nid(0x510 + k), node_type="segment", schema_version="8.0.0", sequence_index=n + k,
-                                      content_hash=same, parent_node_id=ep, author_commitment=c, author_salt_id=s)
-                 for k, (c, s) in enumerate([(agent_c, None), (human_c, human_s)])]
+                                      content_hash=same, parent_node_id=ep, author_commitment=c, author_salt_id=s,
+                                      descriptor_hash=descriptors[d]["descriptor_hash"])
+                 for k, (c, s, d) in enumerate([(system_c, None, "system"), (human_c, human_s, "human")])]
     entry_hashes = [e["entry_hash"] for e in b6["entries"]]
     members = [b5["structural_members"][k] for k in STRUCTURAL]
     seal = V.compute_episode_seal_v4(ep, segments, capture_posture="declared_only", context_entry_hashes=entry_hashes,
@@ -145,14 +152,16 @@ def build() -> dict:
         "episode_id": str(ep),
         "authors": {
             "human": {"authored_by": human, "salt_hex": salt.hex(), "salt_id": human_s, "author_commitment": human_c},
-            "agent": {"authored_by": agent, "salt_hex": None, "salt_id": None, "author_commitment": agent_c},
+            "agent": {"authored_by": agent, "salt_hex": agent_salt.hex(), "salt_id": agent_s, "author_commitment": agent_c},
+            "system": {"authored_by": "scheduler", "salt_hex": None, "salt_id": None, "author_commitment": system_c},
             "eraser": {"authored_by": "privacy-officer", "salt_hex": eraser_salt.hex(), "salt_id": eraser_s, "author_commitment": eraser_c},
         },
         "component_values": {k: v.decode() for k, v in values.items()},
         "base_weights_digest": weights.hex(), "component_salt_hex": lab_salt.hex(),
         "descriptors": descriptors,
+        "evidence": {"entries": [list(e) for e in evidence], "evidence_hash": evidence_hash},
         "statement": {"first_segment_id": str(segments[1].node_id), "last_segment_id": str(segments[5].node_id),
-                      "subject_author_commitment": agent_c, "subject_author_salt_id": None, "component_type": "base_weights",
+                      "subject_author_commitment": agent_c, "subject_author_salt_id": agent_s, "component_type": "base_weights",
                       "digest_scheme": "example-tree-sha3-256", "strength": "attested",
                       "commitment": V.compute_component_commitment_v1("base_weights", weights, digest_scheme="example-tree-sha3-256"),
                       "salt_id": None, "content_hash": st_hash},

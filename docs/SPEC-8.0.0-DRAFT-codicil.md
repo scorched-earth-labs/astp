@@ -1,6 +1,6 @@
 # ASTP 8.0.0 — Codicil Chain and Erasure Tombstone (Draft)
 
-**Version:** 8.0.0-draft.4
+**Version:** 8.0.0-draft.5
 **Status:** Draft for review — **not ratified, not normative.**
 **Authors:** Scorched Earth Labs
 **Date:** 2026-12-28
@@ -31,6 +31,7 @@ codicil_hash = SHA3-256( "CODICIL:v1:"
 | `erasure_tombstone` | `ERASURE_TOMBSTONE:v2:` (§5) |
 | `reasoner_statement` | `REASONER_STATEMENT:v1:` (seal draft §5) |
 | `adoption` | `CODICIL_ADOPTION:v1:` (§4) |
+| `signature_renewal` | `SIGNATURE_RENEWAL:v1:` (signatures draft §5) |
 
 `episode_root_hash` is the Episode's sealed root, or NULL if the Episode is closed and not yet sealed.
 
@@ -75,6 +76,7 @@ tombstone_hash = SHA3-256( "ERASURE_TOMBSTONE:v2:"
 | `author` | NULL | The destroyed salt's `salt_id` | Every Segment by that author, ascending |
 | `component` | NULL | The destroyed salt's `salt_id` | Empty |
 | `segment_content` | NULL | The Segment's `content_hash` | That one Segment |
+| `gate_text` | The `hitl_event_id` | The erased text's commitment | Empty |
 
 - **Sealed before 8.0.0.** Those Segments have no author salt. The erasure nulls `authored_by`, and `target_hash` is NULL. If the author also wrote codicils in the chain there, they do have a salt, and `target_hash` is its `salt_id`.
 - **Who erased.** `erased_by` is now a commitment, so the tombstone does not name a person in a hash. It uses that person's one salt in the Episode. If that is the salt being destroyed, a new one is drawn first, so the record does not reveal that the eraser is the erased author. The Segment or codicil that carries the tombstone is then written under the new salt, and is outside the erasure.

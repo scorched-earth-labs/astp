@@ -90,7 +90,7 @@ def ref_statement(s):
 def ref_leaf(s):
     return sha(b"LEAF_HASH:v3:" + uu(s["node_id"]) + st(s["node_type"]) + st(s["schema_version"]) + ui(s["sequence_index"])
                + hs(s["content_hash"]) + op(uu, s["parent_node_id"]) + hs(s["author_commitment"]) + op(hs, s["author_salt_id"])
-               + op(hs, s["descriptor_hash"])).hex()
+               + op(hs, s["descriptor_hash"]) + op(hs, s["evidence_hash"])).hex()
 
 
 def ref_tree(leaves):
@@ -158,6 +158,21 @@ def test_components_and_descriptors():
                 assert c["commitment"] == ref_component(k, c["digest_scheme"], value, lab if c["salt_id"] else None)
 
 
+def test_execution_evidence():
+    e = J["evidence"]
+    entries = sorted(sha(b"EXECUTION_EVIDENCE_ENTRY:v1:" + st(k) + hs(c) + op(hs, s)).hex() for k, c, s in e["entries"])
+    assert e["evidence_hash"] == sha(b"EXECUTION_EVIDENCE:v1:" + ls(hs, entries)).hex() == J["segments"][5]["evidence_hash"]
+    for bad in ([], [("tee-quote", "00" * 32, None)]):
+        with pytest.raises(ValueError):
+            V.compute_evidence_hash_v1(bad)
+
+
+def test_a_plain_author_needs_a_descriptor():
+    s = segs()[1]                                 # an older Segment: no descriptor, so its author must be salted
+    with pytest.raises(ValueError):
+        V.segment_leaf_hash_v3(s.model_copy(update={"author_salt_id": None}))
+
+
 def test_leaves_statement_and_seal():
     assert J["statement"]["content_hash"] == ref_statement(J["statement"]) == J["segments"][-1]["content_hash"]
     for key in ("segments", "ephemeral_segments"):
@@ -193,7 +208,8 @@ def test_tombstones_adoption_and_codicils():
 
 # ── what the constructions must guarantee ───────────────────────────────────
 
-@pytest.mark.parametrize("change", [{"author_commitment": "00" * 32}, {"author_salt_id": None}, {"descriptor_hash": None}])
+@pytest.mark.parametrize("change", [{"author_commitment": "00" * 32}, {"author_salt_id": None}, {"descriptor_hash": None},
+                                    {"evidence_hash": "00" * 32}])
 def test_changing_who_or_what_wrote_a_segment_changes_the_root(change):
     s = segs()
     s[4] = s[4].model_copy(update=change)
