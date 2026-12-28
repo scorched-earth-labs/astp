@@ -1,10 +1,10 @@
 # ASTP 8.0.0 — Reasoner Descriptor Additions (Draft)
 
-**Version:** 8.0.0-draft.3
+**Version:** 8.0.0-draft.4
 **Status:** Draft for review — **not ratified, not normative.**
 **Authors:** Scorched Earth Labs
 **Date:** 2026-12-28
-**Written against:** the 8.0.0 author and reasoner draft (draft.2) and Episode `a8ed53e5`, segments 1 to 31
+**Written against:** the 8.0.0 author and reasoner draft (draft.5) and Episode `a8ed53e5`, segments 1 to 31
 **Applies To:** the author and reasoner draft §4 to §6; the seal draft §1 and §5; §2.5.3; §9.2; §12.4.1
 
 The accepted draft already registers the model, instructions, tool definitions, sampling parameters, base weights and adapter. These are the points from the Episode that it does not settle.
@@ -15,7 +15,7 @@ The accepted draft already registers the model, instructions, tool definitions, 
    file-set-sha3-256 = SHA3-256( "WEIGHTS_FILE_SET:v1:" ‖ LIST(STRING path) ‖ LIST(HASH file_hash) )
    ```
 
-   - It covers every file that holds weight tensors of the loaded model, and no other. Configuration and tokenizer files are left out. Which files count depends on the model and not on the runtime, so two parties loading the same release get the same digest.
+   - It covers every file that holds weight tensors of the loaded model, and no other. Configuration and tokenizer files are left out. Which files count depends on the files loaded and not on the runtime. A release that ships two weight formats gives two digests.
    - `path` is relative to the model root, separated by `/`, NFC-normalized, with no `.` or `..` part. Two files whose paths are equal after normalization are refused.
    - A link is followed and hashed as the file it points to, under the link's own path.
    - Both lists are in bytewise order of `path`. `file_hash` is the SHA3-256 of the file's bytes.
@@ -31,7 +31,7 @@ The accepted draft already registers the model, instructions, tool definitions, 
    evidence_hash  = SHA3-256( "EXECUTION_EVIDENCE:v1:" ‖ LIST(HASH evidence_entry, ordered bytewise) )
    ```
 
-   - The version 3 leaf and `ExecutionNode` `4.0.0` each gain `evidence_hash`, nullable and hashed. NULL states that none was recorded.
+   - The version 3 leaf and `ExecutionNode` `4.0.0` each gain `evidence_hash`, nullable and hashed. NULL states that none was recorded, so an empty list is refused.
    - `commitment` is plain or salted as a component is, with `evidence_type` as its `component_type`. Low-entropy personal data is salted.
    - Types are `namespace/name` only. 8.0.0 registers none, because ASTP does not vouch for any format.
    - Evidence that arrives after the leaf is hashed goes in a statement record, with `component_type` `execution_evidence` and the `evidence_hash` as its commitment.

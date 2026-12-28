@@ -222,11 +222,6 @@ class ExecutionNode(BaseModel):
     agent_id: str
     executed_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     duration_ms: Optional[int] = None
-    # 8.0.0 (draft): observed times, hashed from schema_version 4.0.0. NULL
-    # means "not observed"; none is ever derived from another field.
-    issued_at: Optional[datetime] = None
-    started_at: Optional[datetime] = None
-    finished_at: Optional[datetime] = None
 
     # Input/output state — immutable
     input_state: dict[str, Any] = Field(default_factory=dict)
@@ -407,17 +402,6 @@ _EXECUTION_NODE_HASH_FIELDS: tuple[str, ...] = (
 )
 
 
-# From schema_version 4.0.0 (8.0.0, draft) the observed times follow duration_ms.
-# A node is hashed under the list its own schema_version names, so earlier
-# nodes keep their hashes.
-LAYER_3_SCHEMA_VERSION_4 = "4.0.0"
-_OBSERVED_TIME_FIELDS: tuple[str, ...] = ("issued_at", "started_at", "finished_at")
-_EXECUTION_NODE_HASH_FIELDS_V4: tuple[str, ...] = tuple(
-    f for name in _EXECUTION_NODE_HASH_FIELDS
-    for f in ((name,) + _OBSERVED_TIME_FIELDS if name == "duration_ms" else (name,))
-)
-
-
 # SkillInvocation hash preimage fields. Excludes registry_id (§13.2
 # forward-compatibility provision) and content_hash itself.
 _SKILL_INVOCATION_HASH_FIELDS: tuple[str, ...] = (
@@ -440,12 +424,20 @@ _SKILL_INVOCATION_HASH_FIELDS: tuple[str, ...] = (
 )
 
 
+def _refuse_later_schema(node: BaseModel) -> None:
+    """These lists define nodes before 4.0.0. A 4.0.0 node commits to its
+    content instead of hashing it (``astp.core.layer3_v4``)."""
+    if int(node.schema_version.split(".")[0]) >= 4:
+        raise ValueError(f"schema_version {node.schema_version} is not hashed by this construction")
+
+
 def compute_workflow_declaration_content_hash(node: WorkflowDeclaration) -> str:
     """SHA3-256 of the WorkflowDeclaration canonical preimage.
 
     Excludes status, status_updated_at, error_detail (the mutation
     surface per §4, §9 L3-I4). Excludes content_hash itself.
     """
+    _refuse_later_schema(node)
     return hash_preimage(node, _WORKFLOW_DECLARATION_HASH_FIELDS)
 
 
@@ -453,19 +445,9 @@ def compute_execution_node_content_hash(node: ExecutionNode) -> str:
     """SHA3-256 of the ExecutionNode canonical preimage.
 
     Includes every field except content_hash itself. ExecutionNode is
-    fully immutable (§9 L3-I3), so the entire field set commits. The field
-    list is the one the node's ``schema_version`` names.
+    fully immutable (§9 L3-I3), so the entire field set commits.
     """
-    times = {f: getattr(node, f) for f in _OBSERVED_TIME_FIELDS}
-    if node.schema_version == LAYER_3_SCHEMA_VERSION_4:
-        for name, value in {**times, "executed_at": node.executed_at}.items():
-            if value is not None and value.tzinfo is None:
-                raise ValueError(f"{name} MUST carry a UTC offset")
-        if node.duration_ms is not None and node.issued_at is None:
-            raise ValueError("duration_ms is measured from issued_at, which was not observed")
-        return hash_preimage(node, _EXECUTION_NODE_HASH_FIELDS_V4)
-    if any(v is not None for v in times.values()):
-        raise ValueError(f"schema_version {node.schema_version} does not hash {', '.join(_OBSERVED_TIME_FIELDS)}")
+    _refuse_later_schema(node)
     return hash_preimage(node, _EXECUTION_NODE_HASH_FIELDS)
 
 
@@ -476,6 +458,7 @@ def compute_skill_invocation_content_hash(node: SkillInvocation) -> str:
     itself. Populating registry_id later via Skill Registry backfill MUST
     NOT invalidate the hash.
     """
+    _refuse_later_schema(node)
     return hash_preimage(node, _SKILL_INVOCATION_HASH_FIELDS)
 
 

@@ -1,6 +1,6 @@
 # ASTP 8.0.0 — Layer 3 Shape and Failed Work (Draft)
 
-**Version:** 8.0.0-draft.5
+**Version:** 8.0.0-draft.6
 **Status:** Draft for review — **not ratified, not normative.**
 **Authors:** Scorched Earth Labs
 **Date:** 2026-12-28
@@ -34,7 +34,7 @@ salted  = SHA3-256( "LAYER3_CONTENT_SALTED:v1:" ‖ STRING(node_type) ‖ STRING
 
 These constructions and `method_key` are fixed SHA3-256. They are the one exception to §21 §8, which leaves a node's own byte form and hash function to the implementation.
 
-1. `content` is UTF-8 text, or canonical JSON (§5.1.2). `hash` and `salt_id` are in the node's preimage. `ref`, the pointer to the content and any salt, is not. The §8 table and W-L3-2 list it as excluded.
+1. The stored bytes are the hashed bytes; nothing is normalized. `content` is UTF-8 text, or canonical JSON (§5.1.2). `hash` and `salt_id` are in the node's preimage. `ref`, the pointer to the content and any salt, is not. The §8 table and W-L3-2 list it as excluded.
 2. **Salted is the default.** The plain form is allowed only where the implementation knows that the content holds no personal data. Low-entropy personal data MUST be salted, as in G-42.
 3. Each field draws its own salt. The one exception is a retry, whose `input_state` MAY reuse the salt of the `input_state` it retries, so that a verifier can tell whether the input was the same. Two commitments are comparable when both are plain, or when their `salt_id`s are equal, and otherwise not.
 4. **Erasure** destroys the content and its salt and clears `ref`. Fields that share a salt are erased together. The node's hash does not move. Identifiers, codes, states and times are never erased, so the shape survives.
@@ -68,7 +68,7 @@ ExecutionGoal {
 ExecutionBranch {
   goal_id            UUID        (→ ExecutionGoal)
   fork_id            UUID?       (→ ExecutionFork; NULL if nothing split)
-  branch_index       Integer?    (0-based within the fork)
+  branch_index       Integer?    (its position in `initial_branches`)
   origin             INITIAL | ADDED
   method             Committed   (tool, settings, assumptions)
   method_key         { hash, salt_id }   (equal for equal methods under one salt)
@@ -100,7 +100,7 @@ WorkflowRef { episode_id, workflow_id, content_hash }
 3. A fork commits together with every branch in `initial_branches`, or not at all. A verifier checks that each exists, names the fork and is `INITIAL`.
 4. A branch thought of later is `ADDED`. Its `trigger` names the step and status that led to it. A `condition` is a plan; a `trigger` is a reason given afterwards. Neither is read as the other.
 5. **Work that was already done.** Steps already written carry a NULL `branch_id` and cannot change. A later branch lists them in `covers_steps`. A step belongs directly to at most one branch, and a workflow to at most one, by one route. A verifier labels membership through `covers_steps` or `covers_workflows` retroactive.
-6. **Declared before it ran.** This is judged for each branch, not each fork, and only where both events are in one audit chain. Under `shape_capture` `RECORDED` (§4), the chain key MUST put all of a workflow's events in one chain. The branch's audit event precedes the `EXECUTION_RECORDED` of all its steps. A `condition` counts as plan-time only if the branch's event also precedes every step of `condition_branch`. A later claim that contradicts a plan-time `ALWAYS` is reported.
+6. **Declared before it ran.** This is judged for each branch, not each fork, and only where both events are in one audit chain. Under `shape_capture` `RECORDED` (§4), the chain key MUST put all of a workflow's events in one chain. The branch's audit event precedes the `EXECUTION_RECORDED` of all its steps. A `condition` counts as plan-time only if the branch's event also precedes every step of `condition_branch`. A later branch of the same goal with an equal `method_key` and a `condition`, where the earlier branch was planned as `ALWAYS`, is reported as contradicting the plan.
 7. `method_key.hash` = `SHA3-256( "LAYER3_METHOD_KEY:v1:" ‖ BYTES(salt) ‖ BYTES(canonical method) )`. It is always salted, with one salt for the whole Episode used for nothing else. Erasing any `method` also destroys that salt. Keys already written still compare, and none can be tested against a guess. A branch declared afterwards uses a new salt. `hash` and `salt_id` are both in the preimage, and keys with different `salt_id`s are reported as "not comparable", never as different methods.
 8. **The steps of a branch** are the steps that name it, those in its `covers_steps`, every step of a workflow that serves it or is covered by it, and the steps of every branch of a fork whose `parent_branch_id` names it.
 9. No branch is added to a goal that already has a merge.
@@ -172,7 +172,7 @@ Conflict   { between: UUID[], subject: Committed, values: Committed[], resolutio
 2. **A merge closes a goal.** `NONE` closes one with nothing used, for example a goal dropped as `not_required`. That needs no fork.
 3. **The two agree.** `SELECTED` has exactly one `USED` branch, `COMBINED` two or more, `NONE` none. A verifier reports any other combination. `UNRESOLVED` is not constrained: what was used is read from the outcomes. Where the fork is `ALL_OF`, a `SELECTED` or `COMBINED` merge with a branch that is not `USED` is reported.
 4. A branch with no outcome is listed with a NULL `outcome_id`.
-5. **A merge never hides a disagreement.** Each conflict keeps every value. One with a NULL `resolution` was left open, and the merge is then `UNRESOLVED`. This follows G-23's principle and not its mechanism: G-23 refuses such a merge, and this one records it.
+5. **A merge never hides a disagreement.** Each conflict keeps one value for each branch in `between`, in that order. One with a NULL `resolution` was left open, and the merge is then `UNRESOLVED`. This follows G-23's principle and not its mechanism: G-23 refuses such a merge, and this one records it.
 6. A `RUNNER` outcome is never read as the agent's decision. A `HUMAN` one names the person only through the gate. With no gate, it says that a person decided and not who.
 7. **A goal has one merge,** with one exception: a single further merge may settle an `UNRESOLVED` one by naming it in `resolves`. The first is unchanged.
 8. An outcome or merge may be written after its workflow closes, until the Episode freezes.
@@ -236,6 +236,18 @@ New audit events, with `cia_identifier` and the node's `content_hash`: `GOAL_DEC
 `EXECUTION_RECORDED` also carries `branch_id`.
 
 `reason_code` is a registered vocabulary, extensible as `namespace/name`: `first_returned`, `fresher`, `more_authoritative`, `agreement`, `goal_required`, `not_required`, `result_sufficient`, `stream_ended`, `operator_decision`, `other`; and for forks `hedge`, `compare`, `divide_work`. A failure that led to a decision is a `trigger`, not a reason code.
+
+### 8.1 Field order
+
+In the reference byte form, fields are hashed in this order. `ref` is never included.
+
+| Node | Fields |
+|---|---|
+| All | `node_id`, `node_type`, `schema_version`, then: |
+| `WorkflowDeclaration` | As in 3.0.0, then `serves_branch`, `shape_capture` |
+| `ExecutionNode` | As in 3.0.0 with the three times after `duration_ms`, then the fields of §4 in order, then `failure_reason`, `failure_scope`, `conditions` |
+| `SkillInvocation` | As in 3.0.0, then `error_type`, `failure_reason`, `failure_scope`, `conditions` |
+| The five new types | `workflow_id`, `episode_id`, `declared_by`, `declared_at`, then the fields of §3 or §5 in order |
 
 ## 9. Compatibility
 

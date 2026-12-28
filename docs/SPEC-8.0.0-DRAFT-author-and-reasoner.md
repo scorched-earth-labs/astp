@@ -1,6 +1,6 @@
 # ASTP 8.0.0 — Author Commitment and Reasoner Descriptor (Draft)
 
-**Version:** 8.0.0-draft.4
+**Version:** 8.0.0-draft.5
 **Status:** Draft for review — **not ratified, not normative.**
 **Authors:** Scorched Earth Labs
 **Date:** 2026-12-28
@@ -37,7 +37,7 @@ salted  = SHA3-256( "AUTHOR_COMMITMENT_SALTED:v1:" ‖ BYTES(salt) ‖ STRING(au
 
 1. Every Segment under the version 3 leaf has an author commitment. It is never NULL.
 2. **The salted form is the default.** The plain form is allowed only when the author is known to be an `agent` or `system` and its identifier is not personal data. A `human` author MUST be salted: a leaf with a NULL `author_salt_id` MUST name a descriptor whose `author_kind` is `agent` or `system`, and otherwise fails verification.
-3. An author salt is used for one author in one Episode. It groups that author's Segments within the Episode and links nothing across Episodes.
+3. An author salt is used for one author in one Episode. It groups that author's Segments within the Episode and links nothing across Episodes. An author who writes again after being erased draws a new salt. Commitments under different `salt_id`s are "not comparable", never "different authors". Once an author is erased, the check in G-12 that a witness is not the author reads "not checkable", never invalid.
 4. An author salt MUST NOT be used for a component. Destroying it must erase one author and nothing else.
 5. **Older Segments.** The commitment is computed at seal from the stored `authored_by`. Their author's kind was never recorded, and they have no descriptor, so the salted form is always used. Their commitments are assigned as the seal draft §3 says.
 6. **New Segments.** The salt is drawn within the commit of that author's first Segment in the Episode.
@@ -48,10 +48,11 @@ This applies to every field in the protocol that identifies who did something, i
 
 1. In a record written under 8.0.0, a person MUST be named by an opaque identifier. It MUST NOT be a name, email address, account handle or other value that identifies the person by itself.
 2. The identifier MUST NOT be derived from such a value. A hash of an email address can be tested against a guess.
-3. The link from identifier to person is kept outside the protocol's records. Destroying it is part of erasing that person.
+3. The link from identifier to person is kept outside the protocol's records. Destroying it is part of erasing that person. A public key identifies its holder too, so its entry in the key registry is part of the link.
 4. An implementation documents how it assigns identifiers. A verifier cannot tell an opaque identifier from a name, so this is a declared obligation and not a check on the record.
 5. An identifier still groups what one person did. That is why an author commitment is salted as well (rule 2 above).
-6. Agents and systems may be named directly. Records written before 8.0.0 do not change.
+6. Fields that name a thing or give a reason code, such as the Layer 3 names in the shape draft §2 and `trigger_context` and `explicit_reason` in audit records, MUST NOT name a person either.
+7. Agents and systems may be named directly. Records written before 8.0.0 do not change.
 
 ## 4. Reasoner descriptor
 

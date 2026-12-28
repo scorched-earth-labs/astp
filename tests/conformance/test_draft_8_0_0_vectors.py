@@ -32,7 +32,6 @@ import pytest
 
 from astp.core import codicil_v1 as C
 from astp.core import seal_v4 as V
-from astp.core import workflow_execution as W
 
 ROOT = Path(__file__).resolve().parents[2]
 J = json.loads((ROOT / "vectors" / "8.0.0" / "author-seal-codicil.json").read_text(encoding="utf-8"))
@@ -295,45 +294,3 @@ def test_tombstone_refuses_the_salt_it_destroys():
     t = {k: v for k, v in J["tombstones"]["author"].items() if k != "tombstone_hash"}
     with pytest.raises(ValueError):
         C.compute_erasure_tombstone_hash_v2(C.ErasureTombstoneV2(**{**t, "erased_by_salt_id": t["target_hash"]}))
-
-
-# ── ExecutionNode field lists (EX-001) ──────────────────────────────────────
-
-T0 = datetime(2027, 1, 1, tzinfo=timezone.utc)
-
-
-def node(**kw):
-    base = dict(workflow_id=UUID(int=1), episode_id=EP, node_id=UUID(int=2), sequence_index=0, step_name="s", agent_id="a",
-                executed_at=T0, status=W.ExecutionStatus.COMPLETED)
-    return W.ExecutionNode(**{**base, **kw})
-
-
-def test_execution_node_lists_are_chosen_by_schema_version():
-    old, new = W._EXECUTION_NODE_HASH_FIELDS, W._EXECUTION_NODE_HASH_FIELDS_V4
-    i = old.index("duration_ms") + 1
-    assert new == old[:i] + ("issued_at", "started_at", "finished_at") + old[i:]
-    h = W.compute_execution_node_content_hash
-    assert h(node(schema_version="4.0.0")) != h(node(schema_version="4.0.0", started_at=T0))
-    assert h(node(schema_version="4.0.0", issued_at=T0)) != h(node(schema_version="4.0.0", started_at=T0))
-    assert W.LAYER_3_SCHEMA_VERSION == "3.0.0"      # the default moves only when 8.0.0 is ratified
-
-
-@pytest.mark.parametrize("kw", [
-    dict(schema_version="3.0.0", issued_at=T0),
-    dict(schema_version="4.0.0", duration_ms=5),
-    dict(schema_version="4.0.0", started_at=datetime(2027, 1, 1)),
-    dict(schema_version="4.0.0", executed_at=datetime(2027, 1, 1)),
-])
-def test_execution_node_refusals(kw):
-    with pytest.raises(ValueError):
-        W.compute_execution_node_content_hash(node(**kw))
-
-
-def test_execution_node_null_times_are_allowed_and_each_is_hashed():
-    full = dict(schema_version="4.0.0", issued_at=T0, started_at=T0, finished_at=T0)
-    hashes = {W.compute_execution_node_content_hash(node(**{**full, **gone})) for gone in
-              ({}, {"issued_at": None}, {"started_at": None}, {"finished_at": None})}
-    assert len(hashes) == 4
-    # interrupted, or given up on while still running: an open interval and no duration
-    W.compute_execution_node_content_hash(node(**{**full, "finished_at": None, "status": W.ExecutionStatus.INTERRUPTED,
-                                                  "error_type": W.ErrorType.TIMEOUT}))

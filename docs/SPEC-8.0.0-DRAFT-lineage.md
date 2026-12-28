@@ -1,6 +1,6 @@
 # ASTP 8.0.0 — Layer 3 Lineage (Draft)
 
-**Version:** 8.0.0-draft.4
+**Version:** 8.0.0-draft.5
 **Status:** Draft for review — **not ratified, not normative.**
 **Authors:** Scorched Earth Labs
 **Date:** 2026-12-28
@@ -31,7 +31,7 @@ Two existing fields get definitions:
 5. A `duration_ms` that is not NULL requires an `issued_at` that is not NULL. Both ends of `duration_ms` come from one clock source.
 6. Every timestamp on a node with the new `schema_version` MUST carry a UTC offset.
 
-**Schema version.** `ExecutionNode` and `SkillInvocation` written under 8.0.0 have `schema_version` `4.0.0`. For `ExecutionNode`, EX-001 becomes two field lists: the new one applies from `4.0.0`. In the new list, `issued_at`, `started_at` and `finished_at` follow `duration_ms`. Existing nodes keep their list and their hashes, and gain no times and no definitions after the fact.
+**Schema version.** `WorkflowDeclaration`, `ExecutionNode` and `SkillInvocation` written under 8.0.0 have `schema_version` `4.0.0`. The shape draft adds further fields to each and gives the full order (§8.1 there). For `ExecutionNode`, EX-001 becomes two field lists: the new one applies from `4.0.0`. In the new list, `issued_at`, `started_at` and `finished_at` follow `duration_ms`. Existing nodes keep their list and their hashes, and gain no times and no definitions after the fact.
 
 ## 2. Why `issued_at` is needed
 
@@ -91,7 +91,7 @@ Every comparison needs both times to come from one declared clock source, or fro
 
 ## 7. Skill invocations
 
-`SkillInvocation` takes `schema_version` `4.0.0` so that these definitions never reach older nodes. SK-001 keeps one field list.
+`SkillInvocation` takes `schema_version` `4.0.0` so that these definitions never reach older nodes. The shape draft adds failure fields, so SK-001 also becomes two field lists.
 
 - `invoked_at` is when the writer observed the invocation being issued. It becomes nullable, and NULL means "not observed". `SKILL_INVOKED` and CIA-004 change to match.
 - `duration_ms` has the definition and NULL rules of §1, with `invoked_at` in place of `issued_at`.
