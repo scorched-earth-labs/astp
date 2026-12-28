@@ -1,0 +1,127 @@
+# Copyright 2026 Scorched Earth Labs, LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""SPEC 8.0.0 write intent ledger rules (DRAFT, not ratified).
+
+Draft: ``docs/SPEC-8.0.0-DRAFT-ledger.md``. The entry schema and the decisions
+made from it: what is a recovery candidate, who may claim one, how a recovery
+ends, and what a verifier may conclude. No I/O; ``astp.core.wil`` is unchanged.
+"""
+
+from datetime import datetime, timedelta
+from typing import Iterable, List, Optional
+from uuid import UUID
+
+from pydantic import BaseModel, model_validator
+
+STATUSES = frozenset({"PENDING", "REPLAYING", "COMPLETE", "FAILED", "NOT_PERFORMED"})
+FINAL = frozenset({"COMPLETE", "NOT_PERFORMED"})
+
+
+class LedgerEntry(BaseModel):
+    schema_version: str = "8.0.0"
+    intent_id: UUID
+    operation: str
+    episode_id: UUID
+    subject_id: Optional[str] = None
+    stores_involved: List[str]
+    last_completed_store: Optional[str] = None
+    pre_state_hash: Optional[str] = None
+    post_state_hash: Optional[str] = None
+    status: str = "PENDING"
+    initiated_at: datetime
+    completed_at: Optional[datetime] = None
+    concluded_at: Optional[datetime] = None
+    recovery_started_at: Optional[datetime] = None
+    reason: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _consistent(self):
+        if self.status not in STATUSES:
+            raise ValueError(f"unknown status {self.status!r}")
+        if (self.completed_at is not None) != (self.status == "COMPLETE"):
+            raise ValueError("completed_at is set with COMPLETE and with nothing else")
+        if (self.concluded_at is not None) != (self.status in FINAL):
+            raise ValueError("concluded_at is set with COMPLETE and NOT_PERFORMED only")
+        if self.status in ("FAILED", "NOT_PERFORMED") and not self.reason:
+            raise ValueError(f"{self.status} needs a reason code")
+        if self.status == "REPLAYING" and self.recovery_started_at is None:
+            raise ValueError("REPLAYING needs recovery_started_at")
+        return self
+
+
+class LedgerGap(BaseModel):
+    """A period in which entries may have been lost or not written. Open while
+    ``ended_at`` is NULL."""
+    gap_id: UUID
+    started_at: datetime
+    ended_at: Optional[datetime] = None
+    cause: str
+
+    def covers(self, at: datetime) -> bool:
+        return self.started_at <= at and (self.ended_at is None or at <= self.ended_at)
+
+
+def is_recovery_candidate(entry: LedgerEntry, *, tier: int, now: datetime, window: timedelta,
+                          unresolved_reasons: Iterable[str] = ()) -> bool:
+    if tier != 1 or entry.concluded_at is not None:
+        return False
+    if entry.status == "FAILED" and entry.reason in set(unresolved_reasons):
+        return False
+    since = entry.recovery_started_at if entry.status == "REPLAYING" else entry.initiated_at
+    return now - since > window
+
+
+def may_change_status(stored: LedgerEntry, *, read_status: str, read_recovery_started_at: Optional[datetime]) -> bool:
+    """The condition of every status change, as a compare-and-set. Status alone
+    is not enough: two recoveries can both have read a stalled REPLAYING entry,
+    and a superseded one must not overwrite the newer one's conclusion."""
+    return stored.concluded_at is None and stored.status == read_status and stored.recovery_started_at == read_recovery_started_at
+
+
+def may_write_store(*, attempt_started_at: datetime, now: datetime, window: timedelta) -> bool:
+    """A writer counts from ``initiated_at``, a recovery from its own
+    ``recovery_started_at``. False exactly when another recovery may take over."""
+    return now - attempt_started_at <= window
+
+
+def coordinator_loss_gap_start(*, last_scan_started_at: datetime, window: timedelta) -> datetime:
+    """The latest ``started_at`` a coordinator-loss gap may have. The last scan
+    left behind every entry still inside its window."""
+    return last_scan_started_at - window
+
+
+def recovery_action(*, declared_hash: Optional[str], found_hash: Optional[str], reproduced_hash: Optional[str] = None,
+                    checks_pass: bool = True) -> str:
+    """What a recovery does, from what the structural store holds. ``found_hash``
+    is NULL when the record is absent. Not for operations whose declared hash is
+    NULL: the implementation documents its own test for those."""
+    if declared_hash is None:
+        raise ValueError("no declared hash: use the operation's documented test")
+    if found_hash is not None:
+        return "finish_remaining_stores" if found_hash == declared_hash else "failed_unresolved"
+    if reproduced_hash != declared_hash or not checks_pass:
+        return "not_performed"
+    return "write_then_complete"
+
+
+def status_shows(status: str) -> str:
+    """A reader that meets an unknown status treats the outcome as unknown."""
+    return {"COMPLETE": "happened", "NOT_PERFORMED": "attempted_did_not_happen"}.get(status, "attempted_outcome_unknown")
+
+
+def verifier_conclusion(entry: Optional[LedgerEntry], *, at: datetime, gaps: Iterable[LedgerGap] = ()) -> str:
+    """What one attempt's entry, or its absence, shows about a conforming writer."""
+    if entry is None:
+        return "unknown" if any(g.covers(at) for g in gaps) else "did_not_happen"
+    return status_shows(entry.status)

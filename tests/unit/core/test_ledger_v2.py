@@ -1,0 +1,126 @@
+# Copyright 2026 Scorched Earth Labs, LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""SPEC 8.0.0 draft ledger rules (``docs/SPEC-8.0.0-DRAFT-ledger.md`` §2, §4 to §6)."""
+
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
+import pytest
+
+from astp.core.ledger_v2 import (LedgerEntry, LedgerGap, coordinator_loss_gap_start, is_recovery_candidate, may_change_status,
+                                 may_write_store, recovery_action, status_shows, verifier_conclusion)
+
+T = datetime(2027, 1, 1, tzinfo=timezone.utc)
+WINDOW = timedelta(hours=1)
+A, B = "aa" * 32, "bb" * 32
+
+
+def entry(status="PENDING", **kw):
+    base = dict(intent_id=UUID(int=1), operation="SEGMENT_COMMIT", episode_id=UUID(int=2), subject_id="s",
+                stores_involved=["authoritative_structural"], status=status, initiated_at=T)
+    if status in ("COMPLETE", "NOT_PERFORMED"):
+        base["concluded_at"] = T
+    if status == "COMPLETE":
+        base["completed_at"] = T
+    if status in ("FAILED", "NOT_PERFORMED"):
+        base["reason"] = "head_race"
+    if status == "REPLAYING":
+        base["recovery_started_at"] = T
+    return LedgerEntry(**{**base, **kw})
+
+
+@pytest.mark.parametrize("status,kw", [
+    ("DONE", {}), ("PENDING", {"completed_at": T}), ("COMPLETE", {"completed_at": None}), ("NOT_PERFORMED", {"completed_at": T}),
+    ("NOT_PERFORMED", {"reason": None}), ("FAILED", {"reason": None}), ("FAILED", {"concluded_at": T}),
+    ("REPLAYING", {"recovery_started_at": None}),
+])
+def test_inconsistent_entries_are_refused(status, kw):
+    with pytest.raises(ValueError):
+        entry(status, **kw)
+
+
+def candidate(e, hours, tier=1, unresolved=()):
+    return is_recovery_candidate(e, tier=tier, now=T + timedelta(hours=hours), window=WINDOW, unresolved_reasons=unresolved)
+
+
+def test_recovery_candidates():
+    assert not candidate(entry(), 0.5) and candidate(entry(), 2)
+    assert not candidate(entry(), 2, tier=2)
+    assert not candidate(entry("COMPLETE"), 2)
+    assert not candidate(entry("NOT_PERFORMED"), 2)      # completed_at is NULL here: selecting on it would replay this
+    assert candidate(entry("FAILED"), 2)
+    assert not candidate(entry("FAILED", reason="hash_mismatch"), 2, unresolved=["hash_mismatch"])
+
+
+def test_a_running_recovery_is_not_a_candidate_until_it_stalls():
+    e = entry("REPLAYING", recovery_started_at=T + timedelta(hours=5))
+    assert not candidate(e, 5.5) and candidate(e, 7)
+
+
+def test_two_recoveries_cannot_both_claim_a_stalled_entry():
+    stalled = entry("REPLAYING")
+    read = dict(read_status=stalled.status, read_recovery_started_at=stalled.recovery_started_at)
+    assert may_change_status(stalled, **read)
+    claimed = entry("REPLAYING", recovery_started_at=T + timedelta(hours=2))
+    assert not may_change_status(claimed, **read)
+
+
+def test_recovery_actions():
+    assert recovery_action(declared_hash=A, found_hash=A) == "finish_remaining_stores"
+    assert recovery_action(declared_hash=A, found_hash=B) == "failed_unresolved"
+    assert recovery_action(declared_hash=A, found_hash=None, reproduced_hash=A) == "write_then_complete"
+    assert recovery_action(declared_hash=A, found_hash=None, reproduced_hash=B) == "not_performed"
+    assert recovery_action(declared_hash=A, found_hash=None) == "not_performed"
+    assert recovery_action(declared_hash=A, found_hash=None, reproduced_hash=A, checks_pass=False) == "not_performed"
+    with pytest.raises(ValueError):
+        recovery_action(declared_hash=None, found_hash=None)
+
+
+def test_verifier_conclusions():
+    at = lambda e, gaps=(): verifier_conclusion(e, at=T, gaps=gaps)
+    assert at(entry("COMPLETE")) == "happened"
+    assert at(entry("NOT_PERFORMED")) == "attempted_did_not_happen"
+    assert {at(entry(s)) for s in ("PENDING", "FAILED", "REPLAYING")} == {"attempted_outcome_unknown"}
+    assert at(None) == "did_not_happen"
+    hour = timedelta(hours=1)
+    gap = lambda a, b: LedgerGap(gap_id=UUID(int=3), started_at=a, ended_at=b, cause="coordinator_loss")
+    assert at(None, [gap(T - hour, T + hour)]) == at(None, [gap(T - hour, None)]) == "unknown"
+    assert at(None, [gap(T + hour, None)]) == at(None, [gap(T - 2 * hour, T - hour)]) == "did_not_happen"
+
+
+def test_a_superseded_recovery_cannot_conclude():
+    first = dict(read_status="REPLAYING", read_recovery_started_at=T)
+    newer = entry("REPLAYING", recovery_started_at=T + timedelta(hours=2))
+    assert not may_change_status(newer, **first)
+    concluded = entry("NOT_PERFORMED", recovery_started_at=T)
+    assert not may_change_status(concluded, **first)
+    assert not may_change_status(concluded, read_status="NOT_PERFORMED", read_recovery_started_at=T)      # final
+
+
+def test_a_late_writer_may_not_write_once_a_recovery_may_start():
+    for minutes in (0, 59, 60, 61, 600):
+        now = T + timedelta(minutes=minutes)
+        assert may_write_store(attempt_started_at=T, now=now, window=WINDOW) != is_recovery_candidate(entry(), tier=1, now=now, window=WINDOW)
+
+
+def test_an_entry_the_last_scan_left_behind_is_inside_the_gap():
+    scan = T + timedelta(minutes=30)                      # the entry, declared at T, is still inside its window
+    assert not is_recovery_candidate(entry(), tier=1, now=scan, window=WINDOW)
+    start = coordinator_loss_gap_start(last_scan_started_at=scan, window=WINDOW)
+    gap = LedgerGap(gap_id=UUID(int=3), started_at=start, cause="coordinator_loss")
+    assert verifier_conclusion(None, at=T, gaps=[gap]) == "unknown"
+
+
+def test_an_unknown_status_shows_an_unknown_outcome():
+    assert status_shows("SOMETHING_NEW") == "attempted_outcome_unknown"
