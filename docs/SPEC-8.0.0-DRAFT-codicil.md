@@ -1,6 +1,6 @@
 # ASTP 8.0.0 — Codicil Chain and Erasure Tombstone (Draft)
 
-**Version:** 8.0.0-draft.6
+**Version:** 8.0.0-draft.7
 **Status:** Draft for review — **not ratified, not normative.**
 **Authors:** Scorched Earth Labs
 **Date:** 2026-12-28
@@ -93,11 +93,14 @@ tombstone_hash = SHA3-256( "ERASURE_TOMBSTONE:v2:"
 
 **An author erasure is one operation:** store the tombstone's fields, destroy the salt, null the name in every stored copy on that author's Segments and codicils, set `author_erasure_state`, and append the tombstone. It is reported as done only when all of that is done. If it is interrupted, it is completed, never undone; storing the fields first is what makes that possible. In detail:
 
-1. **Start.** The tombstone's fields are stored in the same write that retires the author's salt for new records. A Segment that still names the retired salt is refused, so the list of Segments in the tombstone is final. If the author wrote between the list being made and that write, the start fails and is tried again.
-2. **Eraser.** If the eraser is the erased author, their new salt is drawn before the start.
-3. **Order.** Salts are destroyed first, then content, then the stored copies are cleared, then the tombstone is appended. Each step may be repeated.
-4. **Resuming.** The tombstone's identifier is also its carrier's, so a repeat finds a carrier already written and does not write a second. An open ledger entry from an earlier attempt is concluded by whether that carrier is there. The carrier's kind follows the Episode's state at the time of the append.
-5. **Stored job.** Whatever is kept to resume the operation MUST NOT hold the erased name after it is done.
+1. **Start.** One write stores the tombstone's fields, declares the ledger intent `CONTENT_ERASE` (ledger draft §3), retires the author's salt, and clears the stored copies. From then on nothing listed is served. Any record that still names the retired salt, a Segment or a codicil, is refused in the write that would commit it, so the tombstone's list is final. Content already stored for a refused record MUST be destroyed. If the author wrote anything between the list being made and the start, under any salt, the start fails and is tried again.
+2. **Eraser.** If the eraser is the erased author, their new salt is drawn before the start and takes force with it.
+3. **Order.** Salts are destroyed first, then content, then any copy left in other stores, then the tombstone is appended. This replaces "atomically" in §4.9.2: the run is ordered and is always finished. Each step may be repeated. A store that cannot be reached has not destroyed anything. **A tombstone means that every earlier step is finished.**
+4. **Resuming.** Once started, an erasure only goes forward. The tombstone's identifier is also its carrier's. A repeat looks for that carrier among Segments and codicils alike, whatever state the Episode is now in, and never writes a second. The carrier's kind follows the Episode's state at the time of the append.
+5. **Seals.** A seal may start in mid-erasure. It reads commitments only, so nothing it commits depends on how far the erasure has gone. The tombstone then waits and goes in a codicil. Until it is there, a verifier reports the open `CONTENT_ERASE` entry as an erasure in progress.
+6. **Names.** Whatever is kept to resume the operation, and every ledger entry it makes, MUST NOT hold the erased name after it is done.
+7. **What was achieved.** This is reported for each Segment. One that never had an author salt, or whose `content_hash` may contain its author, is reported as "name removed, hash still open to guessing", never as erased.
+8. **Codicils before 8.0.0.** Their `author` is cleared. Their content stays on the node and is outside the operation.
 
 Every other `target_kind` uses the same operation, with its own content and salt in place of the author's.
 

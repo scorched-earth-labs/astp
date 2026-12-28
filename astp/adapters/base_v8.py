@@ -104,7 +104,8 @@ class Vault(ABC):
 
     @abstractmethod
     def destroy(self, ref: str) -> None:
-        """Destroy the value for good. Destroying one that is gone does nothing."""
+        """Destroy the value for good. Destroying one that is gone does nothing.
+        A vault that cannot be reached MUST raise: that is not the same as gone."""
 
 
 class RecordStoreV8(ABC):
@@ -147,8 +148,9 @@ class RecordStoreV8(ABC):
 
     @abstractmethod
     def append_codicil(self, row: CodicilRow) -> bool:
-        """False, and no write, unless it names the current head and the Episode
-        takes a codicil. True if the same codicil is already there."""
+        """False, and no write, unless it names the current head, the Episode takes
+        a codicil and the author's salt is the current one. True if the same
+        codicil is already there."""
 
     @abstractmethod
     def erasable(self, kind: str, target_hash: str) -> Optional[Erasable]: ...
@@ -157,10 +159,12 @@ class RecordStoreV8(ABC):
     def job(self, job_id: UUID) -> Optional[ErasureJob]: ...
 
     @abstractmethod
-    def start_job(self, job: ErasureJob) -> bool:
-        """Store the job and retire the target's salt as any author's current one,
-        together, so that no later Segment can use it. False, and no write, if an
-        ``author`` job does not list exactly that author's Segments of now."""
+    def start_job(self, job: ErasureJob, intent: LedgerEntry, author: Optional[str] = None) -> bool:
+        """In one write: store the job and its ledger intent, retire the target's
+        salt so that no later record can use it, and clear the target as
+        ``clear_target`` does, so that nothing listed is served from here on.
+        ``author`` is given for an ``author`` job and is not stored. False, and no
+        write, if that author wrote anything the job does not list."""
 
     @abstractmethod
     def clear_target(self, job: ErasureJob) -> None:

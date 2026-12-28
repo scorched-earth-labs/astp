@@ -101,6 +101,8 @@ class InMemoryRecordStoreV8(RecordStoreV8):
         if any(r.codicil == c for r in rows):
             return True
         head = rows[-1].codicil.codicil_hash if rows else None
+        if row.author is not None and c.author_salt_id is not None and c.author_salt_id != self._salts.get((c.episode_id, row.author)):
+            return False
         if (self.episodes[c.episode_id][0] not in CODICIL_STATES or c.prior_codicil_hash != head or c.codicil_sequence != len(rows) + 1
                 or any(r.codicil.codicil_id == c.codicil_id for r in rows)):
             return False
@@ -115,8 +117,10 @@ class InMemoryRecordStoreV8(RecordStoreV8):
     def job(self, job_id):
         return self._jobs.get(job_id)
 
-    def start_job(self, job):
+    def start_job(self, job, intent, author=None):
         t = job.tombstone
+        if t.target_kind == "author" and self._salts.get((job.episode_id, author)) != t.target_hash:
+            return False
         if t.target_kind == "author" and t.target_hash is not None:
             now = {s.node_id for s in self._segments.get(job.episode_id, []) if s.author_salt_id == t.target_hash}
             # the rest are from before 8.0.0, in an Episode that was sealed without salts
@@ -124,7 +128,12 @@ class InMemoryRecordStoreV8(RecordStoreV8):
             if not now <= set(t.segment_ids) or rest - {None}:
                 return False
             self._salts = {k: v for k, v in self._salts.items() if not (k[0] == job.episode_id and v == t.target_hash)}
+        if t.target_kind == "author":
+            self._older[job.episode_id] = [c.model_copy(update={"author": None}) if c.author == author else c
+                                           for c in self._older.get(job.episode_id, [])]
         self._jobs[job.job_id] = job
+        self._ledger[intent.intent_id] = intent
+        self.clear_target(job)
         return True
 
     def clear_target(self, job):

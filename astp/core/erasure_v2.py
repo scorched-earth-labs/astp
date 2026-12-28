@@ -74,6 +74,18 @@ def author_commitment(store: RecordStoreV8, vault: Vault, episode_id: UUID, auth
     return compute_author_commitment_v1(author, vault.get(_salt_ref(salt_id))), salt_id
 
 
+def commit_segment(store: RecordStoreV8, vault: Vault, row: SegmentRow, refs: Iterable[str] = ()) -> bool:
+    """Commit a Segment whose content is already in the vault under ``refs``. If
+    its author was erased in the meantime, that content is destroyed: no tombstone
+    will ever list it. After any other refusal it is kept, for the caller to retry."""
+    if store.add_segment(row):
+        return True
+    if row.author_salt_id is not None and store.author_salt(row.episode_id, row.authored_by) != row.author_salt_id:
+        for ref in refs:
+            vault.destroy(ref)
+    return False
+
+
 def assign_older_authors(store: RecordStoreV8, vault: Vault, episode_id: UUID, *, agent_id: str, session_id: str) -> None:
     """Give every Segment written before 8.0.0 its author commitment, once, before
     the Episode's first write under 8.0.0. ``agent_id`` and ``session_id`` name the
@@ -98,19 +110,22 @@ def assign_older_authors(store: RecordStoreV8, vault: Vault, episode_id: UUID, *
 
 # ── the erasure ─────────────────────────────────────────────────────────────
 
-def _start(store: RecordStoreV8, vault: Vault, job_id: UUID, episode_id: UUID, erased_by: str,
+def _start(store: RecordStoreV8, vault: Vault, job_id: UUID, episode_id: UUID, erased_by: str, author: Optional[str],
            describe: Callable[[], Tuple[dict, Tuple[str, ...]]], fields: dict) -> ErasureJob:
     target, refs = describe()                               # before the eraser can be given a salt of their own
-    commitment, salt_id = author_commitment(store, vault, episode_id, erased_by)
-    if target["target_kind"] == "author" and salt_id == target["target_hash"]:
-        # The eraser is the erased author. The new salt must exist before the
-        # tombstone does, and the store retires the old one when the job starts.
+    if erased_by == author:
+        # The new salt must exist before the tombstone does. It is not in force
+        # until the start, so nothing can be written under it that the list misses.
         salt, salt_id = _draw(vault)
         commitment = compute_author_commitment_v1(erased_by, salt)
+    else:
+        commitment, salt_id = author_commitment(store, vault, episode_id, erased_by)
     job = ErasureJob(job_id=job_id, episode_id=episode_id, eraser=erased_by, refs=refs, tombstone=ErasureTombstoneV2(
         tombstone_id=job_id, episode_id=episode_id, erased_by_commitment=commitment, erased_by_salt_id=salt_id, **target, **fields))
-    compute_erasure_tombstone_hash_v2(job.tombstone)
-    if not store.start_job(job):
+    intent = LedgerEntry(intent_id=job_id, operation="CONTENT_ERASE", episode_id=episode_id, subject_id=str(job_id),
+                         stores_involved=["content", "authoritative_structural"], pre_state_hash=target["target_hash"],
+                         post_state_hash=compute_erasure_tombstone_hash_v2(job.tombstone), initiated_at=fields["erased_at"])
+    if not store.start_job(job, intent, author):
         raise ErasureRefused("the author wrote again while the erasure was being prepared; try again")
     store.set_author_salt(episode_id, erased_by, salt_id)
     return job
@@ -134,7 +149,7 @@ def erase_author(store: RecordStoreV8, vault: Vault, *, job_id: UUID, episode_id
             if not mine and salt_id is None:
                 raise ErasureRefused("this Episode holds nothing by that author")
             return (dict(target_kind="author", target_hash=salt_id, segment_ids=mine), (_salt_ref(salt_id),) if salt_id else ())
-        _start(store, vault, job_id, episode_id, erased_by, describe,
+        _start(store, vault, job_id, episode_id, erased_by, author, describe,
                dict(erased_at=erased_at, erasure_authority=erasure_authority, erasure_request_id=erasure_request_id))
     return run_erasure(store, vault, job_id, now=erased_at)
 
@@ -152,7 +167,7 @@ def erase_content(store: RecordStoreV8, vault: Vault, *, job_id: UUID, episode_i
         if sealed_at is None:
             assign_older_authors(store, vault, episode_id, agent_id=agent_id, session_id=session_id)
         target = dict(target_kind=kind, target_hash=target_hash, entry_id=found.entry_id, segment_ids=list(found.segment_ids))
-        _start(store, vault, job_id, episode_id, erased_by, lambda: (target, found.refs),
+        _start(store, vault, job_id, episode_id, erased_by, None, lambda: (target, found.refs),
                dict(erased_at=erased_at, erasure_authority=erasure_authority, erasure_request_id=erasure_request_id))
     return run_erasure(store, vault, job_id, now=erased_at)
 
@@ -167,7 +182,10 @@ def run_erasure(store: RecordStoreV8, vault: Vault, job_id: UUID, *, now: dateti
         vault.destroy(ref)
     store.clear_target(job)
     if not _write_tombstone(store, vault, job, now):
-        return PENDING
+        return PENDING                                      # its ledger entry stays open: once started, an erasure only goes forward
+    for e in store.ledger(job.episode_id):
+        if e.intent_id == job_id and e.concluded_at is None:
+            _conclude(store, e, True, now)
     store.finish_job(job_id)
     return DONE
 
@@ -197,7 +215,7 @@ def _write_tombstone(store: RecordStoreV8, vault: Vault, job: ErasureJob, now: d
     adoption_id = uuid5(job.job_id, "adoption")
     landed = {str(i): _written(store, job, i) for i in (job.job_id, adoption_id)}
     for e in store.ledger(job.episode_id):
-        if e.subject_id in landed and e.concluded_at is None:
+        if e.subject_id in landed and e.intent_id != job.job_id and e.concluded_at is None:
             _conclude(store, e, landed[e.subject_id] == e.post_state_hash, now)
     if landed[str(job.job_id)] is not None:
         return True
@@ -278,6 +296,16 @@ def erasure_witness(store: RecordStoreV8, episode_id: UUID, *, tombstone_id: Opt
         if r.codicil.codicil_id == tombstone_id and r.codicil.content_kind == "erasure_tombstone":
             return "pass" if compute_erasure_tombstone_hash_v2(ErasureTombstoneV2(**r.record)) == r.codicil.record_hash else "fail"
     return "fail"
+
+
+def author_erasure_reach(s: SegmentRow) -> str:
+    """What an erasure achieved for one Segment. A Segment that never had a salt,
+    or whose content hash may contain its author, is not reported as fully erased."""
+    if s.author_erasure_state != "tombstoned":
+        return "not erased"
+    if s.author_salt_id is None or s.content_hash_form is None:
+        return "name removed, hash still open to guessing"
+    return "erased"
 
 
 def unwitnessed_erasures(segments: Iterable[SegmentRow], tombstones: Iterable[ErasureTombstoneV2]) -> List[UUID]:

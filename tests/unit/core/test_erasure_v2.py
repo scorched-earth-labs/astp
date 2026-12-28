@@ -21,7 +21,7 @@ import pytest
 from astp.adapters.base_v8 import CodicilRow, Erasable, OlderCodicil, SegmentRow
 from astp.adapters.memory_v8 import InMemoryRecordStoreV8, InMemoryVault
 from astp.core import erasure_v2 as E
-from astp.core.codicil_v1 import ErasureTombstoneV2, verify_codicil_chain
+from astp.core.codicil_v1 import ChainedCodicil, ErasureTombstoneV2, compute_codicil_hash_v1, verify_codicil_chain
 from astp.core.seal_v4 import compute_author_commitment_v1, compute_component_commitment_v1
 
 T = datetime(2027, 1, 1, tzinfo=timezone.utc)
@@ -143,7 +143,8 @@ def check_erased(store, vault, before, author="ann"):
         r for r in store.chain(EP) if r.codicil.content_kind == "erasure_tombstone"]
     assert len(carriers) == 1
     done = [e for e in store.ledger(EP) if e.subject_id == str(JOB) and e.status == "COMPLETE"]
-    assert len(done) == 1
+    assert sorted(e.operation == "CONTENT_ERASE" for e in done) == [False, True]                      # the erasure, and its carrier
+    assert not any(c.author == author for c in store.older_codicils(EP))
     return carriers[0]
 
 
@@ -241,7 +242,7 @@ def test_a_seal_that_starts_mid_erasure_leaves_only_the_tombstone_pending():
     store.clear_target = then_seal
     assert erase(store, vault) == E.PENDING
     assert not store.job(JOB).done and E.erasure_witness(store, EP, tombstone_id=JOB) == "fail"
-    assert E.unwitnessed_erasures(store.segments(EP), []) and store.ledger(EP) == []      # nothing was attempted
+    assert E.unwitnessed_erasures(store.segments(EP), []) and [e.status for e in store.ledger(EP)] == ["PENDING"]  # explained by its open intent
     store.clear_target = real
     store.episodes[EP] = SEALED
     assert erase(store, vault) == E.DONE
@@ -266,10 +267,10 @@ def test_an_author_who_writes_during_the_preparation_is_not_half_erased():
     store, vault = world()
     real = store.start_job
 
-    def raced(job):
+    def raced(*args):
         store.start_job = real
         assert write(store, vault, "ann")
-        return real(job)
+        return real(*args)
     store.start_job = raced
     with pytest.raises(E.ErasureRefused):
         erase(store, vault)
@@ -301,13 +302,115 @@ def test_a_moved_chain_head_is_not_performed_and_then_retried():
     def raced(row):
         store.append_codicil = real
         c = E._codicil(store.job(JOB), other, 1, None, SEALED[2], "text", "77" * 32, dict(author_commitment="88" * 32, author_salt_id="99" * 32), T)
-        assert real(CodicilRow(codicil=c, author="someone"))
+        assert real(CodicilRow(codicil=c))
         return real(row)
     store.append_codicil = raced
     assert erase(store, vault) == E.PENDING
     assert erase(store, vault) == E.DONE
     assert [r.codicil.codicil_id for r in store.chain(EP)] == [other, JOB]
-    assert [e.status for e in store.ledger(EP)] == ["NOT_PERFORMED", "COMPLETE"]
+    assert [(e.operation, e.status) for e in store.ledger(EP)] == [
+        ("CONTENT_ERASE", "COMPLETE"), ("CODICIL_APPEND", "NOT_PERFORMED"), ("CODICIL_APPEND", "COMPLETE")]
+
+
+def test_the_intent_is_declared_before_anything_is_destroyed():
+    store, vault = world()
+    real = vault.destroy
+
+    def checked(ref):
+        assert [(e.operation, e.status) for e in store.ledger(EP)] == [("CONTENT_ERASE", "PENDING")]
+        assert [s.authored_by for s in store.segments(EP)] == [None, "agent", None]                   # and nothing listed is still served
+        real(ref)
+    vault.destroy = checked
+    assert erase(store, vault) == E.DONE
+
+
+def test_a_vault_that_cannot_be_reached_is_not_an_erasure():
+    store, vault = world()
+    real = vault.destroy
+
+    def unreachable(ref):
+        raise ConnectionError
+    vault.destroy = unreachable
+    with pytest.raises(ConnectionError):
+        erase(store, vault)
+    assert not store.job(JOB).done and E.erasure_witness(store, EP, tombstone_id=JOB) == "fail"
+    vault.destroy = real
+    assert erase(store, vault) == E.DONE
+
+
+def test_a_segment_refused_by_an_erasure_leaves_no_content_behind():
+    store, vault = world()
+    E.assign_older_authors(store, vault, EP, agent_id="writer", session_id="s")
+    commitment, salt_id = E.author_commitment(store, vault, EP, "ann")
+    row = SegmentRow(node_id=uuid4(), episode_id=EP, schema_version="8.0.0", sequence_index=7, content_hash="ee" * 32, authored_by="ann",
+                     author_commitment=commitment, author_salt_id=salt_id)
+    vault.put("text", b"in flight")
+    assert E.commit_segment(store, vault, row, ["text"]) is False and vault.get("text") is not None   # only out of order: kept for a retry
+    assert erase(store, vault) == E.DONE
+    row = row.model_copy(update={"sequence_index": 4})
+    assert E.commit_segment(store, vault, row, ["text"]) is False and vault.get("text") is None
+    vault.put("other", b"x")
+    commitment, salt_id = E.author_commitment(store, vault, EP, "agent")
+    good = row.model_copy(update={"authored_by": "agent", "author_commitment": commitment, "author_salt_id": salt_id})
+    assert E.commit_segment(store, vault, good, ["other"]) is True and vault.get("other") is not None
+
+
+def test_a_repeat_after_the_seal_finds_the_segment_carrier():
+    store, vault = world()
+    real = store.finish_job
+
+    def die(job_id):
+        raise ConnectionError
+    store.finish_job = die
+    with pytest.raises(ConnectionError):
+        erase(store, vault)
+    store.finish_job = real
+    store.episodes[EP] = SEALED
+    assert erase(store, vault) == E.DONE
+    assert store.chain(EP) == [] and [s.node_type for s in store.segments(EP)].count("erasure_tombstone") == 1
+
+
+def codicil(store, vault, author, held=None):
+    commitment, salt_id = held or E.author_commitment(store, vault, EP, author)
+    rows = store.chain(EP)
+    c = ChainedCodicil(codicil_id=uuid4(), episode_id=EP, codicil_sequence=len(rows) + 1, prior_codicil_hash=rows[-1].codicil.codicil_hash if rows else None,
+                       content_kind="text", record_hash="77" * 32, author_commitment=commitment, author_salt_id=salt_id, created_at=T)
+    return store.append_codicil(CodicilRow(codicil=c.model_copy(update={"codicil_hash": compute_codicil_hash_v1(c)}), author=author))
+
+
+def test_a_codicil_cannot_be_written_under_a_retired_salt():
+    store, vault = world(SEALED)
+    held = E.author_commitment(store, vault, EP, "ann")
+    assert erase(store, vault) == E.DONE
+    assert codicil(store, vault, "ann", held) is False and codicil(store, vault, "ann") is True
+
+
+@pytest.mark.parametrize("by", ["officer", "ann"])
+def test_a_codicil_written_during_the_preparation_does_not_escape(by):
+    store, vault = world(SEALED)                                      # ann has no salt here yet, so the tombstone would name none
+    real = store.start_job
+
+    def raced(*args):
+        store.start_job = real
+        assert codicil(store, vault, "ann")
+        return real(*args)
+    store.start_job = raced
+    with pytest.raises(E.ErasureRefused):
+        erase(store, vault, by=by)
+    assert erase(store, vault, by=by) == E.DONE
+    assert store.chain(EP)[0].author is None and store.job(JOB).tombstone.target_hash is not None
+
+
+def test_an_erasure_does_not_claim_more_than_it_did():
+    store, vault = world(SEALED)
+    erase(store, vault)
+    assert [E.author_erasure_reach(s) for s in store.segments(EP)] == ["name removed, hash still open to guessing", "not erased"] + [
+        "name removed, hash still open to guessing"]
+    old_form = store.segments(EP)[0].model_copy(update={"content_hash_form": "segment/2"})
+    assert E.author_erasure_reach(old_form) == "name removed, hash still open to guessing"            # no salt ever protected it
+    s = store.segments(EP)[0].model_copy(update={"author_salt_id": "aa" * 32, "author_commitment": "bb" * 32})
+    assert E.author_erasure_reach(s) == "name removed, hash still open to guessing"
+    assert E.author_erasure_reach(s.model_copy(update={"content_hash_form": "segment/2"})) == "erased"
 
 
 # ── other content ───────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 # ASTP 8.0.0 — Write Intent Ledger (Draft)
 
-**Version:** 8.0.0-draft.5
+**Version:** 8.0.0-draft.6
 **Status:** Draft for review — **not ratified, not normative.**
 **Authors:** Scorched Earth Labs
 **Date:** 2026-12-28
@@ -54,6 +54,7 @@ They answer one question for recovery: **did this write land?**
 | `SIGNAL_COMMIT`, `ATTACHMENT_COMMIT` | NULL | The record's `content_hash` |
 | `CONTEXT_COMMIT` | NULL | The `entry_hash` (§5.7.3) of the entry in its final `capture_state` |
 | `CODICIL_APPEND` | The prior `codicil_hash`, or NULL for the first | The new `codicil_hash` |
+| `CONTENT_ERASE` (new, Tier 1) | What is erased: the tombstone's `target_hash` | The tombstone hash. Never `NOT_PERFORMED` once a salt or content is destroyed. |
 | `EPISODE_SEAL`, `CRYSTALLIZATION` | The prior `episode_root_hash`, where one exists | The `episode_root_hash` |
 | `BRANCH_ABANDON` | The `branch_point_hash` | The terminus's member hash |
 | `BRANCH_CREATE`, `FORK_CREATE`, `DEPARTURE_FORK_CREATE` | NULL | The structural node's member hash (§5.7.1) |
@@ -99,7 +100,7 @@ Three gaps in the register are recorded here and not fixed in 8.0.0. `FORK_RESOL
 Where the table in §3 gives NULL, the implementation documents the test it uses, and an entry whose result cannot be established stays `FAILED`. Finding `subject_id` is not enough:
 
 - **`EPISODE_CLOSE`, `EPISODE_ARCHIVE`:** the Episode always exists. Recovery checks the status the operation produces.
-- **`CONSULTATION_COMMIT`:** recovery checks the node, every exchange and the participation record. All present means it landed, and none means it did not. A part of it is neither, so the entry stays `FAILED`.
+- **`CONSULTATION_COMMIT`:** recovery checks the node, every exchange and the participation record. All present means it landed, and none means it did not. A part of it is neither, so the entry stays `FAILED`, with a `reason` that says it landed in part. Recovery continues from where the chain stops or leaves it to an operator. It never replays the whole.
 
 **For a seal:** the root is computed first, then the intent is declared with it, then the stores are written. An Episode with nothing to seal is refused before any intent is declared. If the seal is abandoned after declaration before the seal is in the structural store, it is `NOT_PERFORMED`.
 
