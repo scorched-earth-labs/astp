@@ -48,7 +48,7 @@ def _find(obj, key):
 def test_status_leads_with_the_spec_version():
     version = re.search(r"^\*\*Version:\*\* (\S+)", SPEC, re.M).group(1)
     status = README.split("## Status", 1)[1]
-    first = re.search(r"^\*\*(\d+\.\d+\.\d+)\.\*\*", status, re.M).group(1)
+    first = re.search(r"^\*\*(\d+\.\d+\.\d+(?:-draft)?)\.\*\*", status, re.M).group(1)
     assert first == version
 
 

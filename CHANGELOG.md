@@ -2,6 +2,33 @@
 
 All notable changes to ASTP (the AI State Tree Protocol). Version numbering follows [VERSIONING.md](./VERSIONING.md).
 
+## [8.0.0-draft] — unreleased
+
+**MAJOR.** Not ratified. It binds who wrote each Segment and what was declared about its reasoner, makes people erasable, chains codicils, adds post-quantum signatures, gives Layer 3 a shape, and defines the write intent ledger. It is MAJOR because it changes hash preimages. No earlier construction is edited, and nothing already sealed changes. The 7.0.1 text is retained at [`docs/history/SPEC-v7.md`](./docs/history/SPEC-v7.md), byte for byte (SHA3-256 `36509ae730ed7581a3525d70fcdbae082847a0e75f835b2867dae7cc3becaedf`).
+
+### Added
+- **§4.10 Author and reasoner:** author commitments, reasoner descriptors, evidence of execution and statement records, bound by `hash_version` 3 leaves (§5.2). A person MUST be named by an opaque identifier, in every layer (§4.10.3).
+- **§4.11 Codicil chain:** `CODICIL:v1:`, an adoption record for codicils written before 8.0.0, and the anchoring of the chain head.
+- **§5.8 `spine_algorithm_version` 4,** and §5.8.2, which version an Episode seals under. §5.2.3 says how Segments written before 8.0.0 get their author commitments.
+- **§16.6 Signature schemes:** `ml-dsa-65` is the default for new signatures, and `slh-dsa-shake-192s` is registered. **§16.7:** renewal of signatures that no sealed root commits.
+- **§12.5 to §12.9 Ledger:** entry fields, pre and post state, the status `NOT_PERFORMED`, recovery, the provisional window and gap records.
+- **§21 Part V, Layer 3 `4.0.0`:** goals, branches, forks, outcomes and merges; erasable content; defined times and what may be concluded from them; failed work with its causes.
+- **§9.2:** the Segment excerpt.
+
+### Changed
+- **§4.9 Erasure** is one resumable operation for context entries, authors, components, Segment content and gate text, witnessed by `ERASURE_TOMBSTONE:v2:` and ledgered as `CONTENT_ERASE`. In an Episode that still takes Segments, a Segment carries the tombstone.
+- **§4.6 Human gates** raised under 8.0.0 hold signature lists, which the Episode root commits, and erasable context and rationale.
+- **§5.7:** the exclusion set is over leaf hashes (`EXCLUSION:v3:`). Spine-state fields carry a version label (§5.7.1).
+- **G-1, G-11, G-12, G-17, G-41, G-42, G-43** are amended to match. For a node sealed under 8.0.0, G-11 counts only witnesses that sign with a post-quantum scheme.
+- **§12.1 invariant 3:** an intent to write is kept; provisional content still never becomes a record.
+- **§16.2.1:** key derivation version 3 includes the signature scheme.
+- **§19.3:** `target_merkle_root_post` and "the spine tip" are described as what they are.
+- **§21:** `PRECEDES` has no default label, and `SkillInvocation.invoked_at` may be NULL.
+
+### Reference package (`astp` 4.0.0.dev0)
+- The 8.0.0 constructions and operations are implemented beside the released ones. Existing functions keep their 7.x defaults until ratification.
+- `cryptography` 48 or later is required, for ML-DSA. SLH-DSA is not implemented.
+
 ## [7.0.1] — 2026-12-11
 
 **PATCH.** Errata: §21 states its requirements without naming an implementation. No requirement changes. Released by pull request under `GOVERNANCE.md`; not separately ratified. `PATENTS.md` §4.1 and `PROTOCOL-CONFORMANCE.md` are unchanged and continue to identify 7.0.0 by digest; they do not list 7.0.1. `CONFORMANCE-LAYER3.md` moves to 1.3.0.
