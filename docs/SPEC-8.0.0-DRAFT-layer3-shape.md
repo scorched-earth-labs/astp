@@ -1,6 +1,6 @@
 # ASTP 8.0.0 — Layer 3 Shape and Failed Work (Draft)
 
-**Version:** 8.0.0-draft.6
+**Version:** 8.0.0-draft.7
 **Status:** Draft for review — **not ratified, not normative.**
 **Authors:** Scorched Earth Labs
 **Date:** 2026-12-28
@@ -68,7 +68,7 @@ ExecutionGoal {
 ExecutionBranch {
   goal_id            UUID        (→ ExecutionGoal)
   fork_id            UUID?       (→ ExecutionFork; NULL if nothing split)
-  branch_index       Integer?    (its position in `initial_branches`)
+  branch_index       Integer?    (INITIAL on a fork only; else NULL)
   origin             INITIAL | ADDED
   method             Committed   (tool, settings, assumptions)
   method_key         { hash, salt_id }   (equal for equal methods under one salt)
@@ -97,10 +97,10 @@ WorkflowRef { episode_id, workflow_id, content_hash }
    - `ANY_OF`: any one result is enough, and the others may still finish.
    - `FIRST_WINS`: the first result is taken, and the others are stopped.
    - `ALL_OF`: every branch is needed.
-3. A fork commits together with every branch in `initial_branches`, or not at all. A verifier checks that each exists, names the fork and is `INITIAL`.
+3. A fork commits together with every branch in `initial_branches`, which has no duplicates, or not at all. A verifier checks that each exists, names the fork, is `INITIAL`, and has as `branch_index` its position in the list. The index is a position, not a priority. An `ADDED` branch has none; the audit chain orders it.
 4. A branch thought of later is `ADDED`. Its `trigger` names the step and status that led to it. A `condition` is a plan; a `trigger` is a reason given afterwards. Neither is read as the other.
 5. **Work that was already done.** Steps already written carry a NULL `branch_id` and cannot change. A later branch lists them in `covers_steps`. A step belongs directly to at most one branch, and a workflow to at most one, by one route. A verifier labels membership through `covers_steps` or `covers_workflows` retroactive.
-6. **Declared before it ran.** This is judged for each branch, not each fork, and only where both events are in one audit chain. Under `shape_capture` `RECORDED` (§4), the chain key MUST put all of a workflow's events in one chain. The branch's audit event precedes the `EXECUTION_RECORDED` of all its steps. A `condition` counts as plan-time only if the branch's event also precedes every step of `condition_branch`. A later branch of the same goal with an equal `method_key` and a `condition`, where the earlier branch was planned as `ALWAYS`, is reported as contradicting the plan.
+6. **Declared before it ran.** This is judged for each branch, not each fork, and only where both events are in one audit chain. Under `shape_capture` `RECORDED` (§4), the chain key MUST put all of a workflow's events in one chain. The branch's audit event precedes the `EXECUTION_RECORDED` of all its steps. A `condition` counts as plan-time only if the branch's event also precedes every step of `condition_branch`. A later branch of the same goal with an equal `method_key` and a `condition` that is not `ALWAYS`, where the earlier branch was a plan-time `ALWAYS`, is reported as contradicting the plan. It is "not comparable" where the keys have different salts, and "not determinable" where the two events are not in one chain. Any other second branch by an equal method is reported as "method declared twice for one goal", because one method is one branch (§4). These are reports; both branches stay valid.
 7. `method_key.hash` = `SHA3-256( "LAYER3_METHOD_KEY:v1:" ‖ BYTES(salt) ‖ BYTES(canonical method) )`. It is always salted, with one salt for the whole Episode used for nothing else. Erasing any `method` also destroys that salt. Keys already written still compare, and none can be tested against a guess. A branch declared afterwards uses a new salt. `hash` and `salt_id` are both in the preimage, and keys with different `salt_id`s are reported as "not comparable", never as different methods.
 8. **The steps of a branch** are the steps that name it, those in its `covers_steps`, every step of a workflow that serves it or is covered by it, and the steps of every branch of a fork whose `parent_branch_id` names it.
 9. No branch is added to a goal that already has a merge.
@@ -172,7 +172,7 @@ Conflict   { between: UUID[], subject: Committed, values: Committed[], resolutio
 2. **A merge closes a goal.** `NONE` closes one with nothing used, for example a goal dropped as `not_required`. That needs no fork.
 3. **The two agree.** `SELECTED` has exactly one `USED` branch, `COMBINED` two or more, `NONE` none. A verifier reports any other combination. `UNRESOLVED` is not constrained: what was used is read from the outcomes. Where the fork is `ALL_OF`, a `SELECTED` or `COMBINED` merge with a branch that is not `USED` is reported.
 4. A branch with no outcome is listed with a NULL `outcome_id`.
-5. **A merge never hides a disagreement.** Each conflict keeps one value for each branch in `between`, in that order. One with a NULL `resolution` was left open, and the merge is then `UNRESOLVED`. This follows G-23's principle and not its mechanism: G-23 refuses such a merge, and this one records it.
+5. **A merge never hides a disagreement.** Each conflict keeps one value for each branch in `between`, in that order. `between` holds at least two different branches of the merge; one that gave no value on the subject is left out. An erased value keeps its place, and loses only its `ref`. Each value has its own salt, so the commitments do not show which branches agreed. One with a NULL `resolution` was left open, and the merge is then `UNRESOLVED`. This follows G-23's principle and not its mechanism: G-23 refuses such a merge, and this one records it.
 6. A `RUNNER` outcome is never read as the agent's decision. A `HUMAN` one names the person only through the gate. With no gate, it says that a person decided and not who.
 7. **A goal has one merge,** with one exception: a single further merge may settle an `UNRESOLVED` one by naming it in `resolves`. The first is unchanged.
 8. An outcome or merge may be written after its workflow closes, until the Episode freezes.
@@ -255,4 +255,4 @@ Nodes written before `4.0.0` keep their field lists and hashes, and gain no shap
 
 ## 10. Vectors
 
-Two alternatives with one used; a retry then success; the same method with another input; a retry then a second approach; a fallback added after a failure; a single approach marked `delivers`; a goal dropped; a divided job; a nested fork; a conflict resolved and one left open; a branch abandoned by the runner; a human decision naming its gate; a branch unaccounted for; steps claimed by `covers_steps`, and one claimed twice; a late `condition` that contradicts a plan; a merge that omits a branch; a merge that disagrees with its outcomes; a merge across two Episodes, one frozen, and one with no shared plan; a changed source; a partial result used; a failure with no captured reason; each new `ErrorType`; an erased reason; an erased input on a frozen Episode; a closed workflow whose error detail is erased; a delegated step with its own descriptor; equal methods in one Episode; a nested fork whose outer outcome rests on inner steps; a workflow claimed by two branches; an `UNRESOLVED` merge settled later; an `ALL_OF` division with one part failed; an erased `input_context` on a closed workflow; a branch declared after the key salt was destroyed; a call in flight when the Episode froze.
+Two alternatives with one used; a retry then success; the same method with another input; a retry then a second approach; a fallback added after a failure; a single approach marked `delivers`; a goal dropped; a divided job; a nested fork; a conflict resolved and one left open; a branch abandoned by the runner; a human decision naming its gate; a branch unaccounted for; steps claimed by `covers_steps`, and one claimed twice; a late `condition` that contradicts a plan; a merge that omits a branch; a merge that disagrees with its outcomes; a merge across two Episodes, one frozen, and one with no shared plan; a changed source; a partial result used; a failure with no captured reason; each new `ErrorType`; an erased reason; an erased input on a frozen Episode; a closed workflow whose error detail is erased; a delegated step with its own descriptor; equal methods in one Episode; a nested fork whose outer outcome rests on inner steps; a workflow claimed by two branches; an `UNRESOLVED` merge settled later; an `ALL_OF` division with one part failed; an erased `input_context` on a closed workflow; a branch declared after the key salt was destroyed; a call in flight when the Episode froze; an `ADDED` branch on a fork; a conflict with one value erased; a late condition under a different key salt.

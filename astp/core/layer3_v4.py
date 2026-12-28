@@ -381,8 +381,8 @@ def _check_branch(n: ExecutionBranch) -> None:
         _refuse("condition_branch names another branch, and is given unless the condition is ALWAYS")
     if n.origin is BranchOrigin.ADDED and n.trigger is None:
         _refuse("an ADDED branch names the step and status that led to it")
-    if n.origin is BranchOrigin.INITIAL and (n.fork_id is None) != (n.branch_index is None):
-        _refuse("an INITIAL branch has a branch_index exactly when it is on a fork")
+    if (n.origin is BranchOrigin.INITIAL and n.fork_id is not None) != (n.branch_index is not None):
+        _refuse("branch_index is the position of an INITIAL branch on a fork; any other branch has none")
     if len(set(n.covers_steps)) != len(n.covers_steps) or len({w.workflow_id for w in n.covers_workflows}) != len(n.covers_workflows):
         _refuse("a branch covers the same work twice")
 
@@ -406,7 +406,7 @@ def _check_merge(n: ExecutionMerge) -> None:
     if len(set(ids)) != len(ids) or n.resolves == n.node_id:
         _refuse("a merge lists each branch once and does not resolve itself")
     for c in n.conflicts:
-        if len(set(c.between)) < 2 or len(c.values) != len(c.between) or not set(c.between) <= set(ids):
+        if len(c.between) < 2 or len(set(c.between)) != len(c.between) or len(c.values) != len(c.between) or not set(c.between) <= set(ids):
             _refuse("a conflict keeps one value for each of at least two of the merge's branches")
         if c.resolution is None and n.resolution is not MergeResolution.UNRESOLVED:
             _refuse("a conflict left open makes the merge UNRESOLVED")

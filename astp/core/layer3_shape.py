@@ -238,13 +238,27 @@ def _goal_findings(r: ShapeRecord, goal_id: UUID) -> List[Finding]:
             earlier = r.merges.get(m.resolves)
             if earlier is None or earlier.goal_id != goal_id or earlier.resolution is not MergeResolution.UNRESOLVED:
                 out.append(Finding("RESOLVES_NOTHING_OPEN", m.node_id))
-    # the same method, planned to run always and later described as a fallback
+    # One method is one branch, so a second branch by the same method is odd in
+    # itself, and worse where it calls a fallback what was planned to run always.
     branches = r.goal_branches(goal_id)
-    for a in branches:
-        if a.condition is not BranchCondition.ALWAYS or declared_before_it_ran(r, a.node_id) is not True:
+    for a, b in combinations(branches, 2):
+        same = same_content(a.method_key, b.method_key)
+        if same is False:
             continue
-        out += [Finding("CONDITION_CONTRADICTS_PLAN", b.node_id, str(a.node_id)) for b in branches
-                if b.condition is not BranchCondition.ALWAYS and r.before(a.node_id, b.node_id) and same_content(a.method_key, b.method_key)]
+        order = r.before(a.node_id, b.node_id)
+        if order is False:
+            a, b = b, a
+        conditions = {a.condition is BranchCondition.ALWAYS, b.condition is BranchCondition.ALWAYS}
+        if same is None:
+            if conditions == {True, False}:
+                out.append(Finding("CONDITION_NOT_COMPARABLE", b.node_id, str(a.node_id)))
+        elif conditions == {True, False} and order is None:
+            out.append(Finding("CONDITION_NOT_DETERMINABLE", b.node_id, str(a.node_id)))
+        elif (a.condition is BranchCondition.ALWAYS and b.condition is not BranchCondition.ALWAYS
+              and declared_before_it_ran(r, a.node_id) is True):
+            out.append(Finding("CONDITION_CONTRADICTS_PLAN", b.node_id, str(a.node_id)))
+        else:
+            out.append(Finding("METHOD_DECLARED_TWICE", b.node_id, str(a.node_id)))
     return out
 
 

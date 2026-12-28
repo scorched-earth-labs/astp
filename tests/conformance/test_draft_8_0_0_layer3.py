@@ -371,6 +371,45 @@ def test_a_late_condition_that_contradicts_the_plan():
     b.outcome(x, "FAILED"), b.outcome(y, "USED"), b.outcome(z, "NOT_RUN")
     assert condition_was_planned(b.record(), z) is False
     assert b.codes() == ["CONDITION_CONTRADICTS_PLAN"]
+    b.audit[z] = Position("another chain", 1)
+    assert b.codes() == ["CONDITION_NOT_DETERMINABLE"]
+    key = L.compute_method_key("second", KEY2)
+    b.nodes = [n.model_copy(update={"method_key": key}) if n.node_id == z else n for n in b.nodes]
+    assert b.codes() == ["CONDITION_NOT_COMPARABLE"]
+
+
+def test_one_method_is_one_branch():
+    b = Build()
+    for x in (b.branch(), b.branch()):
+        b.outcome(x, "NOT_RUN")
+    assert b.codes() == ["METHOD_DECLARED_TWICE"]
+
+
+def test_an_added_branch_on_a_fork_has_no_index():
+    b = Build()
+    f, bs = b.fork()
+    failed = b.step(bs[0], ok=False)
+    added = dict(origin="ADDED", trigger=dict(subject=failed, status="FAILED"), fork_id=f)
+    late = b.branch("late", **added)
+    for i in (*bs, late):
+        b.outcome(i, "ABANDONED")
+    assert b.codes() == []
+    with pytest.raises(Layer3GovernanceError):
+        b.branch("later", branch_index=2, **added)
+
+
+def test_erasing_one_side_of_a_conflict_keeps_its_place():
+    b = Build()
+    _, (x, y) = b.fork()
+    c = dict(between=[x, y], subject=text("total"), values=[text("1", KEY), text("2", KEY2)], resolution=None)
+    m = b.merge("UNRESOLVED", [(x, None), (y, None)], conflicts=[c])
+    before = b.hash(m)
+    b.nodes, events = L.erase_content(b.nodes, b.get(m).conflicts[0].values[0])
+    assert [e[1] for e in events] == ["conflicts[0].values[0]"] and b.hash(m) == before
+    left, right = b.get(m).conflicts[0].values
+    assert left.ref is None and left.hash and right.ref
+    with pytest.raises(Layer3GovernanceError):
+        b.merge("UNRESOLVED", [(x, None), (y, None)], conflicts=[{**c, "between": [x, y, x], "values": [text("1")] * 3}])
 
 
 def test_order_is_unknown_without_audit_events_in_one_chain():
