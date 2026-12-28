@@ -26,7 +26,10 @@ preimage (only segment_type + author + content are), matching EpisodePayload.
 import json
 from typing import Any, Dict, Optional
 
+from astp.protocol.canonical_json import canonical_json
 from astp.protocol.node import NodePayload
+
+SEGMENT_CONTENT_HASH_FORM_V2 = "segment/2"
 
 
 class SegmentPayload(NodePayload):
@@ -61,6 +64,12 @@ class SegmentPayload(NodePayload):
             "content": self.content,
         }
         return json.dumps(canonical, sort_keys=True).encode("utf-8")
+
+    def to_content_hash_input_v2(self) -> bytes:
+        """SPEC 8.0.0 (DRAFT): the form named ``SEGMENT_CONTENT_HASH_FORM_V2`` in
+        ``content_hash_form``. The author is left out, because the leaf binds it
+        and a second copy here would survive the author's erasure."""
+        return canonical_json({"form": SEGMENT_CONTENT_HASH_FORM_V2, "segment_type": self.segment_type, "content": self.content})
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize for storage."""

@@ -190,3 +190,38 @@ def enforce_key_version_monotonicity(
             f"Key version monotonicity violation (G-15): proposed version "
             f"{proposed_version} is not greater than current max {current_max_version}."
         )
+
+
+# ── derivation version 3 (SPEC 8.0.0 DRAFT, not ratified) ───────────────────
+#
+# It names the signature scheme, so one secret is never used under two. It is
+# kept apart from ``_INFO`` until ratified: the functions above still know
+# versions 1 and 2 only.
+
+KEY_DERIVATION_VERSION_3 = 3
+_SEED_LENGTH_V3 = {"ed25519": 32, "ml-dsa-65": 32, "slh-dsa-shake-192s": 72}
+
+
+def _derive_v3(ikm: bytes, salt: bytes, info: str, length: int) -> bytes:
+    return HKDF(algorithm=SHA3_256(), length=length, salt=salt, info=info.encode("utf-8")).derive(ikm)
+
+
+def _seed_length_v3(scheme: str) -> int:
+    if scheme not in _SEED_LENGTH_V3:
+        raise ValueError(f"derivation version 3 needs a registered signature scheme, not {scheme!r}")
+    return _SEED_LENGTH_V3[scheme]
+
+
+def derive_workspace_key_v3(root_key_material: bytes, workspace_id: str) -> bytes:
+    return _derive_v3(root_key_material, workspace_id.encode("utf-8"), "astp.workspace.v3", 32)
+
+
+def derive_node_seed_v3(workspace_key: bytes, node_id: str, node_type: str, scheme: str) -> bytes:
+    """The node's key-generation seed for one signature scheme. For
+    slh-dsa-shake-192s it is SK.seed, SK.prf and PK.seed, 24 bytes each."""
+    return _derive_v3(workspace_key, node_id.encode("utf-8"), f"astp.node.v3:{node_type}:{scheme}", _seed_length_v3(scheme))
+
+
+def derive_seal_seed_v3(node_seed: bytes, spine_root_at_seal: str, scheme: str) -> bytes:
+    """``node_seed`` is the one derived for the same scheme."""
+    return _derive_v3(node_seed, bytes.fromhex(spine_root_at_seal), f"astp.seal.v3:{scheme}", _seed_length_v3(scheme))

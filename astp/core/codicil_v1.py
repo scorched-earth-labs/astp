@@ -31,8 +31,8 @@ CODICIL_V1 = b"CODICIL:v1:"
 CODICIL_ADOPTION_V1 = b"CODICIL_ADOPTION:v1:"
 ERASURE_TOMBSTONE_V2 = b"ERASURE_TOMBSTONE:v2:"
 
-CONTENT_KINDS = frozenset({"text", "erasure_tombstone", "reasoner_statement", "adoption"})
-TARGET_KINDS = frozenset({"context_entry", "author", "component", "segment_content"})
+CONTENT_KINDS = frozenset({"text", "erasure_tombstone", "reasoner_statement", "adoption", "signature_renewal"})
+TARGET_KINDS = frozenset({"context_entry", "author", "component", "segment_content", "gate_text"})
 
 
 class ChainedCodicil(BaseModel):
@@ -90,11 +90,11 @@ def compute_erasure_tombstone_hash_v2(t: ErasureTombstoneV2) -> str:
     kind, n = t.target_kind, len(t.segment_ids)
     if kind not in TARGET_KINDS:
         raise ValueError(f"unknown target_kind {kind!r}")
-    if (kind == "context_entry") != (t.entry_id is not None):
-        raise ValueError("entry_id is given for a context_entry and for nothing else")
+    if (kind in ("context_entry", "gate_text")) != (t.entry_id is not None):
+        raise ValueError("entry_id is given for a context_entry or a gate_text, and for nothing else")
     if t.target_hash is None and kind != "author":
         raise ValueError("only an author erased where no salt exists has no target_hash")
-    if (kind in ("context_entry", "component") and n) or (kind == "segment_content" and n != 1):
+    if (kind in ("context_entry", "component", "gate_text") and n) or (kind == "segment_content" and n != 1):
         raise ValueError(f"wrong number of segment_ids for {kind}")
     if kind == "author" and t.target_hash is not None and t.target_hash == t.erased_by_salt_id:
         raise ValueError("the eraser's commitment uses the salt being destroyed; draw a new one first")

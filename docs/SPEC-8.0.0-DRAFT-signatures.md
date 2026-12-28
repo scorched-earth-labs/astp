@@ -111,6 +111,8 @@ renewal = SHA3-256( "SIGNATURE_RENEWAL:v1:" ‖ UUID(renewal_id)
 9. A log whose receipts rest on a hash tree with a published head gives evidence that does not depend on its signature. Such a log is RECOMMENDED. `AnchorReceipt` gains `log_signature_scheme`, nullable; NULL reads "not stated".
 10. Nothing is re-sealed.
 
+The first row of the table applies to a signature only if the verifier finds it in the covered list. A covered signature that does not verify gains nothing.
+
 **Many nodes at once.** A workspace may renew many nodes with one witness and one anchor:
 
 ```

@@ -28,7 +28,7 @@ classifiers = [
 
 dependencies = [
     "pydantic>=2.0",
-    "cryptography>=42.0",
+    "cryptography>=48.0",
 ]
 
 [project.optional-dependencies]

@@ -23,11 +23,13 @@ A version 4 seal differs from version 3 in two inputs. Spine leaves are
 of content hashes. The tree, the manifests and the Episode root are unchanged.
 """
 
-from typing import Iterable, List, Optional, Tuple
+import unicodedata
+from typing import Iterable, List, Mapping, Optional, Tuple
 from uuid import UUID
 
 from pydantic import BaseModel
 
+from astp.protocol.canonical_json import canonical_json
 from astp.protocol.encoding import BYTES, HASH, LIST, STRING, UUID_, hash_fields, hash_set
 from astp.protocol.leaf_hash import compute_leaf_hash_v3
 from astp.core.context_v1 import CAPTURE_POSTURES, G41Violation, compute_context_manifest_hash_v1, compute_episode_root_hash_v3
@@ -54,6 +56,11 @@ COMPONENT_STATES = frozenset({"captured", "absent", "declared_incomplete"})
 STRENGTHS = frozenset({"verifiable", "attested"})
 DIGEST_COMPONENT_TYPES = frozenset({"base_weights", "adapter"})
 CORE_COMPONENT_TYPES = frozenset({"model_identifier", "instructions", "tool_definitions", "sampling_parameters"}) | DIGEST_COMPONENT_TYPES
+
+
+OPTIONAL_COMPONENT_TYPES = frozenset({"model_reported", "quantization", "inference_runtime"})
+WEIGHTS_FILE_SET_V1 = b"WEIGHTS_FILE_SET:v1:"
+FILE_SET_SHA3_256 = "file-set-sha3-256"
 
 
 # ── salts and commitments ───────────────────────────────────────────────────
@@ -128,7 +135,7 @@ def compute_descriptor_hash_v1(author_kind: str, components: Iterable[ReasonerCo
         missing = CORE_COMPONENT_TYPES - set(types)
         if missing:
             raise ValueError(f"an agent descriptor lists every core component; missing {sorted(missing)}")
-        unknown = [t for t in types if t not in CORE_COMPONENT_TYPES and "/" not in t]
+        unknown = [t for t in types if t not in CORE_COMPONENT_TYPES | OPTIONAL_COMPONENT_TYPES and "/" not in t]
         if unknown:
             raise ValueError(f"an added component type is written namespace/name: {unknown}")
     elif comps:
@@ -163,6 +170,29 @@ def compare_descriptors(a: Optional[Iterable[ReasonerComponent]], b: Optional[It
         return {"*": "not_comparable"}
     x, y = ({c.component_type: c for c in d} for d in (a, b))
     return {t: compare_component(x.get(t), y.get(t)) for t in sorted(set(x) | set(y))}
+
+
+def model_reported_value(names: Iterable[str]) -> bytes:
+    """The names the serving side returned: always a list, even of one."""
+    distinct = sorted({unicodedata.normalize("NFC", n) for n in names})
+    if not distinct:
+        raise ValueError("no name was returned, so the component is not captured")
+    return canonical_json(distinct)
+
+
+def compute_weights_file_set_digest(files: Mapping[str, str]) -> str:
+    """The ``file-set-sha3-256`` digest: ``{path: SHA3-256 of the file}`` for
+    every file that holds weight tensors of the loaded model, and no other."""
+    rows = {}
+    for path, file_hash in files.items():
+        name = unicodedata.normalize("NFC", path)
+        if name in rows or any(part in ("", ".", "..") for part in name.split("/")):
+            raise ValueError(f"path {path!r} is repeated, absolute, or has an empty, '.' or '..' part")
+        rows[name] = file_hash
+    if not rows:
+        raise ValueError("a file set has at least one file")
+    order = sorted(rows, key=lambda p: p.encode("utf-8"))
+    return hash_fields(WEIGHTS_FILE_SET_V1, [((LIST, STRING), order), ((LIST, HASH), [rows[p] for p in order])])
 
 
 def compute_evidence_hash_v1(entries: Iterable[Tuple[str, str, Optional[str]]]) -> str:

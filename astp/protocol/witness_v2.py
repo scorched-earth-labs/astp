@@ -148,15 +148,8 @@ def is_valid_witness_v2(record: WitnessRecordV2, node_author: str) -> bool:
     return True
 
 
-def count_distinct_valid_witnesses_v2(records: Sequence[WitnessRecordV2], node_author: str) -> int:
-    """The number of valid records with pairwise-distinct witness_id and
-    pairwise-distinct public key: the size of the largest such set. Each valid
-    record is an edge between a name and a key, so this is a maximum bipartite
-    matching (a greedy pass is not exact: A/k1, A/k2, B/k1 admits two)."""
-    edges = {}
-    for r in records:
-        if is_valid_witness_v2(r, node_author):
-            edges.setdefault(r.witness_id, set()).add(r.public_key_fingerprint)
+def max_name_key_matching(edges: dict) -> int:
+    """The largest set of names each paired with a key of its own."""
     match_of_key: dict = {}
 
     def augment(name: str, seen: set) -> bool:
@@ -170,6 +163,18 @@ def count_distinct_valid_witnesses_v2(records: Sequence[WitnessRecordV2], node_a
         return False
 
     return sum(1 for name in edges if augment(name, set()))
+
+
+def count_distinct_valid_witnesses_v2(records: Sequence[WitnessRecordV2], node_author: str) -> int:
+    """The number of valid records with pairwise-distinct witness_id and
+    pairwise-distinct public key: the size of the largest such set. Each valid
+    record is an edge between a name and a key, so this is a maximum bipartite
+    matching (a greedy pass is not exact: A/k1, A/k2, B/k1 admits two)."""
+    edges = {}
+    for r in records:
+        if is_valid_witness_v2(r, node_author):
+            edges.setdefault(r.witness_id, set()).add(r.public_key_fingerprint)
+    return max_name_key_matching(edges)
 
 
 def enforce_witness_threshold_v2(records: Sequence[WitnessRecordV2], node_author: str, min_counter_signatures: int) -> None:
