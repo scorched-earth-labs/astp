@@ -1,0 +1,180 @@
+# Copyright 2026 Scorched Earth Labs, LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Storage contract for author commitments and erasure (SPEC 8.0.0 DRAFT, not ratified).
+
+Kept apart from ``StructuralStore`` until ratified, so an existing adapter needs
+no change. Two roles: :class:`RecordStoreV8` is the authoritative structural
+store, and :class:`Vault` holds content and salts. Each store method is atomic,
+and each is safe to repeat. ``astp.adapters.memory_v8`` holds the reference
+implementations.
+"""
+
+from abc import ABC, abstractmethod
+from datetime import datetime
+from typing import Dict, List, Optional, Tuple
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+from astp.core.codicil_v1 import ChainedCodicil, ErasureTombstoneV2
+from astp.core.ledger_v2 import LedgerEntry
+
+
+SEGMENT_STATES = frozenset({"CREATED", "ACTIVE", "PENDING_HITL", "CLOSING", "CRYSTALLIZED"})   # G-1 freezes every other
+CODICIL_STATES = frozenset({"CLOSED", "SEALED", "ARCHIVED"})
+
+
+class _Row(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+
+class SegmentRow(_Row):
+    node_id: UUID
+    episode_id: UUID
+    node_type: str = "segment"
+    schema_version: str
+    sequence_index: int
+    content_hash: str
+    parent_node_id: Optional[UUID] = None
+    ephemeral: bool = False
+    authored_by: Optional[str] = None
+    author_commitment: Optional[str] = None
+    author_salt_id: Optional[str] = None
+    author_erasure_state: str = "present"
+    descriptor_hash: Optional[str] = None
+    evidence_hash: Optional[str] = None
+    content_hash_form: Optional[str] = None
+
+
+class CodicilRow(_Row):
+    """A chained codicil with its side-channel author. ``record`` is what
+    ``record_hash`` was computed from."""
+    codicil: ChainedCodicil
+    author: Optional[str] = None
+    author_erasure_state: str = "present"
+    record: Optional[dict] = None
+
+
+class OlderCodicil(_Row):
+    """A codicil written before 8.0.0, which has no chain."""
+    codicil_id: UUID
+    content_hash: str
+    created_at: datetime
+    author: Optional[str] = None
+
+
+class Erasable(_Row):
+    """Content other than an author that can be erased, with its side-channel pointers."""
+    kind: str                                  # a tombstone target_kind
+    target_hash: str
+    entry_id: Optional[UUID] = None
+    segment_ids: Tuple[UUID, ...] = ()
+    refs: Tuple[str, ...] = ()                 # vault keys, salts first
+    state: str = "present"
+
+
+class ErasureJob(_Row):
+    """Everything needed to finish an erasure. It does not hold the erased name as
+    such; ``eraser`` may be the same person, so it is cleared when the job is done."""
+    job_id: UUID                               # also the tombstone's and its carrier's identifier
+    episode_id: UUID
+    tombstone: ErasureTombstoneV2
+    refs: Tuple[str, ...] = ()
+    eraser: Optional[str] = None
+    done: bool = False
+
+
+class Vault(ABC):
+    @abstractmethod
+    def put(self, ref: str, value: bytes) -> None: ...
+
+    @abstractmethod
+    def get(self, ref: str) -> Optional[bytes]: ...
+
+    @abstractmethod
+    def destroy(self, ref: str) -> None:
+        """Destroy the value for good. Destroying one that is gone does nothing."""
+
+
+class RecordStoreV8(ABC):
+    @abstractmethod
+    def episode(self, episode_id: UUID) -> Tuple[str, Optional[datetime], Optional[str]]:
+        """``(status, sealed_at, episode_root_hash)``."""
+
+    @abstractmethod
+    def segments(self, episode_id: UUID) -> List[SegmentRow]:
+        """Every Segment, ephemeral ones included, in sequence order."""
+
+    @abstractmethod
+    def add_segment(self, row: SegmentRow) -> bool:
+        """False, and no write, if ``sequence_index`` is not the next one, the
+        Episode takes no Segment, or the author's salt is no longer the current
+        one. True if the same row is already there."""
+
+    @abstractmethod
+    def author_salt(self, episode_id: UUID, author: str) -> Optional[str]:
+        """The ``salt_id`` this author writes under in this Episode now."""
+
+    @abstractmethod
+    def set_author_salt(self, episode_id: UUID, author: str, salt_id: str) -> str:
+        """Set it if there is none. Returns the one in force."""
+
+    @abstractmethod
+    def assign_authors(self, episode_id: UUID, values: Dict[UUID, Tuple[str, str]], salts: Dict[str, str], audit: dict) -> bool:
+        """Store ``{segment_id: (commitment, salt_id)}``, the authors' salts and
+        the audit record together. False, and no write, if this Episode already
+        has an assignment or is sealed, or if ``values`` misses an older Segment."""
+
+    @abstractmethod
+    def is_assigned(self, episode_id: UUID) -> bool: ...
+
+    @abstractmethod
+    def chain(self, episode_id: UUID) -> List[CodicilRow]: ...
+
+    @abstractmethod
+    def older_codicils(self, episode_id: UUID) -> List[OlderCodicil]: ...
+
+    @abstractmethod
+    def append_codicil(self, row: CodicilRow) -> bool:
+        """False, and no write, unless it names the current head and the Episode
+        takes a codicil. True if the same codicil is already there."""
+
+    @abstractmethod
+    def erasable(self, kind: str, target_hash: str) -> Optional[Erasable]: ...
+
+    @abstractmethod
+    def job(self, job_id: UUID) -> Optional[ErasureJob]: ...
+
+    @abstractmethod
+    def start_job(self, job: ErasureJob) -> bool:
+        """Store the job and retire the target's salt as any author's current one,
+        together, so that no later Segment can use it. False, and no write, if an
+        ``author`` job does not list exactly that author's Segments of now."""
+
+    @abstractmethod
+    def clear_target(self, job: ErasureJob) -> None:
+        """Null every stored copy of what the job erases and mark it ``tombstoned``."""
+
+    @abstractmethod
+    def finish_job(self, job_id: UUID) -> None: ...
+
+    @abstractmethod
+    def ledger(self, episode_id: UUID) -> List[LedgerEntry]: ...
+
+    @abstractmethod
+    def add_intent(self, entry: LedgerEntry) -> None: ...
+
+    @abstractmethod
+    def change_intent(self, read: LedgerEntry, new: LedgerEntry) -> bool:
+        """The conditional status change of the ledger draft, section 4 rule 8."""

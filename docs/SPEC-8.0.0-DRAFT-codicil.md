@@ -1,6 +1,6 @@
 # ASTP 8.0.0 — Codicil Chain and Erasure Tombstone (Draft)
 
-**Version:** 8.0.0-draft.5
+**Version:** 8.0.0-draft.6
 **Status:** Draft for review — **not ratified, not normative.**
 **Authors:** Scorched Earth Labs
 **Date:** 2026-12-28
@@ -78,7 +78,7 @@ tombstone_hash = SHA3-256( "ERASURE_TOMBSTONE:v2:"
 | `segment_content` | NULL | The Segment's `content_hash` | That one Segment |
 | `gate_text` | The `hitl_event_id` | The erased text's commitment | Empty |
 
-- **Sealed before 8.0.0.** Those Segments have no author salt. The erasure nulls `authored_by`, and `target_hash` is NULL. If the author also wrote codicils in the chain there, they do have a salt, and `target_hash` is its `salt_id`.
+- **Sealed before 8.0.0.** Those Segments have no author salt. The erasure nulls `authored_by`, lists them in `segment_ids`, and `target_hash` is NULL. If the author also wrote codicils in the chain there, they do have a salt, and `target_hash` is its `salt_id`.
 - **Who erased.** `erased_by` is now a commitment, so the tombstone does not name a person in a hash. It uses that person's one salt in the Episode. If that is the salt being destroyed, a new one is drawn first, so the record does not reveal that the eraser is the erased author. The Segment or codicil that carries the tombstone is then written under the new salt, and is outside the erasure.
 - **Components.** A tombstone is required for a salt confined to one Episode, which every personal-data salt is. Destroying a wider confidentiality salt has no witness.
 - **Version 1.** It stays the definition of tombstones already written.
@@ -91,7 +91,15 @@ tombstone_hash = SHA3-256( "ERASURE_TOMBSTONE:v2:"
 | `CLOSED`, `SEALED`, `ARCHIVED` | A codicil | The codicil chain |
 | `CLOSING_PENDING_SEAL`, `CRYSTALLIZATION_PENDING`, `SEALING` | The erasure waits, and is reported as pending | — |
 
-**An author erasure is one operation:** store the tombstone's fields, destroy the salt, null the name in every stored copy on that author's Segments and codicils, set `author_erasure_state`, and append the tombstone. It is reported as done only when all of that is done. If it is interrupted, it is completed, never undone; storing the fields first is what makes that possible.
+**An author erasure is one operation:** store the tombstone's fields, destroy the salt, null the name in every stored copy on that author's Segments and codicils, set `author_erasure_state`, and append the tombstone. It is reported as done only when all of that is done. If it is interrupted, it is completed, never undone; storing the fields first is what makes that possible. In detail:
+
+1. **Start.** The tombstone's fields are stored in the same write that retires the author's salt for new records. A Segment that still names the retired salt is refused, so the list of Segments in the tombstone is final. If the author wrote between the list being made and that write, the start fails and is tried again.
+2. **Eraser.** If the eraser is the erased author, their new salt is drawn before the start.
+3. **Order.** Salts are destroyed first, then content, then the stored copies are cleared, then the tombstone is appended. Each step may be repeated.
+4. **Resuming.** The tombstone's identifier is also its carrier's, so a repeat finds a carrier already written and does not write a second. An open ledger entry from an earlier attempt is concluded by whether that carrier is there. The carrier's kind follows the Episode's state at the time of the append.
+5. **Stored job.** Whatever is kept to resume the operation MUST NOT hold the erased name after it is done.
+
+Every other `target_kind` uses the same operation, with its own content and salt in place of the author's.
 
 **An erased author who writes again** in the same Episode gets a new salt. A verifier sees a different author, which is the intended result of the erasure.
 

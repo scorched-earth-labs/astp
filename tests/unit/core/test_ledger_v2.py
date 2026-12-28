@@ -18,7 +18,8 @@ from uuid import UUID
 
 import pytest
 
-from astp.core.ledger_v2 import (LedgerEntry, LedgerGap, coordinator_loss_gap_start, is_recovery_candidate, may_change_status,
+from astp.core.ledger_v2 import (consultation_landed, episode_status_landed, recovery_action_without_hash,
+                                 LedgerEntry, LedgerGap, coordinator_loss_gap_start, is_recovery_candidate, may_change_status,
                                  may_write_store, recovery_action, status_shows, verifier_conclusion)
 
 T = datetime(2027, 1, 1, tzinfo=timezone.utc)
@@ -124,3 +125,23 @@ def test_an_entry_the_last_scan_left_behind_is_inside_the_gap():
 
 def test_an_unknown_status_shows_an_unknown_outcome():
     assert status_shows("SOMETHING_NEW") == "attempted_outcome_unknown"
+
+
+@pytest.mark.parametrize("operation,status,action", [
+    ("EPISODE_CLOSE", "ACTIVE", "not_performed"), ("EPISODE_CLOSE", "CLOSING", "not_performed"), ("EPISODE_CLOSE", "CLOSED", "finish_remaining_stores"),
+    ("EPISODE_CLOSE", "SEALED", "finish_remaining_stores"), ("EPISODE_ARCHIVE", "SEALED", "not_performed"),
+    ("EPISODE_ARCHIVE", "ARCHIVED", "finish_remaining_stores"), ("EPISODE_CLOSE", None, "failed")])
+def test_an_episode_that_exists_does_not_show_that_its_status_changed(operation, status, action):
+    assert recovery_action_without_hash(episode_status_landed(operation, status)) == action
+
+
+@pytest.mark.parametrize("node,found,participation,action", [
+    (True, 3, True, "finish_remaining_stores"), (False, 0, False, "not_performed"), (True, 0, False, "failed"), (True, 2, True, "failed"),
+    (True, 3, False, "failed"), (False, 1, False, "failed")])
+def test_a_partial_consultation_is_neither_done_nor_absent(node, found, participation, action):
+    landed = consultation_landed(node_found=node, exchanges_expected=3, exchanges_found=found, participation_found=participation)
+    assert recovery_action_without_hash(landed) == action
+
+
+def test_a_tier_2_operation_is_never_recovered():
+    assert not is_recovery_candidate(entry(), tier=2, now=T + 9 * WINDOW, window=WINDOW)

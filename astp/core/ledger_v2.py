@@ -125,3 +125,26 @@ def verifier_conclusion(entry: Optional[LedgerEntry], *, at: datetime, gaps: Ite
     if entry is None:
         return "unknown" if any(g.covers(at) for g in gaps) else "did_not_happen"
     return status_shows(entry.status)
+
+
+# ── operations whose record has no protocol hash ────────────────────────────
+# Each test answers True (it landed), False (it did not) or None (not known).
+
+STATUS_PRODUCED = {"EPISODE_CLOSE": frozenset({"CLOSED", "CLOSING_PENDING_SEAL", "CRYSTALLIZATION_PENDING", "SEALING", "SEALED", "ARCHIVED"}),
+                   "EPISODE_ARCHIVE": frozenset({"ARCHIVED"})}
+
+
+def episode_status_landed(operation: str, status: Optional[str]) -> Optional[bool]:
+    """The Episode always exists, so finding it shows nothing. Its status does."""
+    return None if status is None else status in STATUS_PRODUCED[operation]
+
+
+def consultation_landed(*, node_found: bool, exchanges_expected: int, exchanges_found: int, participation_found: bool) -> Optional[bool]:
+    """All of it, none of it, or a part, which is not known to be either."""
+    if node_found and participation_found and exchanges_found == exchanges_expected:
+        return True
+    return None if node_found or participation_found or exchanges_found else False
+
+
+def recovery_action_without_hash(landed: Optional[bool]) -> str:
+    return {True: "finish_remaining_stores", False: "not_performed", None: "failed"}[landed]

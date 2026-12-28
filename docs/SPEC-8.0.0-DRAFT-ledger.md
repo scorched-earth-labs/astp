@@ -1,6 +1,6 @@
 # ASTP 8.0.0 — Write Intent Ledger (Draft)
 
-**Version:** 8.0.0-draft.4
+**Version:** 8.0.0-draft.5
 **Status:** Draft for review — **not ratified, not normative.**
 **Authors:** Scorched Earth Labs
 **Date:** 2026-12-28
@@ -99,7 +99,7 @@ Three gaps in the register are recorded here and not fixed in 8.0.0. `FORK_RESOL
 Where the table in §3 gives NULL, the implementation documents the test it uses, and an entry whose result cannot be established stays `FAILED`. Finding `subject_id` is not enough:
 
 - **`EPISODE_CLOSE`, `EPISODE_ARCHIVE`:** the Episode always exists. Recovery checks the status the operation produces.
-- **`CONSULTATION_COMMIT`:** recovery checks the node, every exchange and the participation record.
+- **`CONSULTATION_COMMIT`:** recovery checks the node, every exchange and the participation record. All present means it landed, and none means it did not. A part of it is neither, so the entry stays `FAILED`.
 
 **For a seal:** the root is computed first, then the intent is declared with it, then the stores are written. An Episode with nothing to seal is refused before any intent is declared. If the seal is abandoned after declaration before the seal is in the structural store, it is `NOT_PERFORMED`.
 
