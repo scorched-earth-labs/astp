@@ -463,3 +463,30 @@ def test_cm_006():
     store._chains[EP].pop(0)                                          # intact itself, in a chain that no longer verifies
     assert E.erasure_witness(store, EP, tombstone_id=JOB) == "fail"
     assert ErasureTombstoneV2(**row.record).tombstone_id == JOB
+
+
+# ── Episodes that seal under an earlier version, and gates not concluded ────
+
+@pytest.mark.parametrize("version", [3, 1])
+def test_an_open_episode_on_an_earlier_version_is_erased_and_witnessed_at_close(version):
+    store, vault = world(authors=("ann", None if version == 3 else "agent"))
+    if version == 1:
+        store.uncommittable[EP] = ["node-1"]
+    assert erase(store, vault) == E.PENDING                              # the tombstone waits; the erasure does not
+    assert [s.authored_by for s in store.segment_rows(EP)][0] is None and store.seal_version(EP).version == version
+    assert not any(s.node_type == "erasure_tombstone" for s in store.segment_rows(EP))
+    store.episodes[EP] = ("CLOSED", None, None)
+    assert erase(store, vault) == E.DONE
+    (row,) = store.chain(EP)
+    assert row.record["target_hash"] is None and E.erasure_witness(store, EP, tombstone_id=JOB) == "pass"
+
+
+def test_a_gate_that_is_still_open_is_erased_once_it_concludes():
+    store, vault = world()
+    vault.put("text", b"why")
+    gate = Erasable(kind="gate_text", target_hash="77" * 32, entry_id=UUID(int=60), refs=("text",), pending=True)
+    store._erasable[("gate_text", "77" * 32)] = gate
+    ask = lambda: E.erase_content(store, vault, job_id=JOB, episode_id=EP, kind="gate_text", target_hash="77" * 32, erased_by="officer", **HOW)
+    assert ask() == E.PENDING and vault.get("text") == b"why" and store.job(JOB) is None
+    store._erasable[("gate_text", "77" * 32)] = gate.model_copy(update={"pending": False})
+    assert ask() == E.DONE and vault.get("text") is None

@@ -261,20 +261,20 @@ The node hashes in the vector file are in the reference byte form (SPEC §21 §2
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §14
 - **Expected Output:** for example, `ExecutionNode` `input_state`, salted: `625c4e29a8df3a7383a4b320fd40267cb21228b1eee265ca2613da9c605bbec2`; `ExecutionBranch` `method`, plain: `946a3b0d499683329e7531bc9d834f28ee5c396c0ef196fa7aa4f0387a672d3e`. The vector file has eleven.
-- **Failure Condition:** Any other value; content normalized before hashing; the same bytes giving one hash under two node types or two fields.
+- **Failure Condition:** Any other value; content normalized before hashing, or stored in a form that no longer gives the committed bytes; the same bytes giving one hash under two node types or two fields.
 
 **LC-002** — Salted by Default
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §14 rules 2 and 3, G-42
-- **Expected Output:** Each field has its own salt. The only shared one is a retry's `input_state` with the `input_state` it retries.
+- **Expected Output:** Each field has its own salt. The shared ones are a retry's `input_state` with the `input_state` it retries, and the method key's, which covers the Episode. Once the retried input is erased, a retry draws a new salt and reads "not comparable".
 - **Failure Condition:** Content that may be personal committed plain; two fields that share a salt for any other reason; commitments under different salts compared.
 
 **LC-003** — Erasure Moves No Hash
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §14 rules 4 to 6, L3-I3, L3-I4
 - **Verification Protocol:** Erase one committed field, on an open and on a frozen Episode. Recompute the node's hash and walk its audit chain.
-- **Expected Output:** The content and salt are gone and `ref` is NULL. Every field that shared the salt is erased with it. Nothing else changes. One `LAYER3_CONTENT_ERASED` event for each names the node, the field and the unchanged `hash`.
-- **Failure Condition:** A hash moves; the erasure is refused because the Episode is frozen; it is witnessed by an Episode codicil; it is reported as an integrity failure.
+- **Expected Output:** The content and salt are gone and `ref` is NULL. Every field that shared the salt is erased with it. Nothing else changes. One `LAYER3_CONTENT_ERASED` event for each names the node, the field and the unchanged `hash`, and is written last. A plain commitment is reported as still open to guessing.
+- **Failure Condition:** A hash moves; the event is written before the content is gone, or twice; a `ref` changed to another value, or cleared with no erasure; the erasure is refused because the Episode is frozen; it is witnessed by an Episode codicil; it is reported as an integrity failure.
 
 **LC-004** — Nothing Erasable in the Audit Chain
 - **Class:** REQUIRED
@@ -307,22 +307,22 @@ REQUIRED of an implementation that declares `shape_capture` `RECORDED`.
 - **Expected Output:** A fork commits with every branch in `initial_branches` or not at all. Fewer than two branches, a duplicate, a branch that names another fork, a wrong `branch_index`, and a `DIVISION` that is not `ALL_OF` are each refused.
 - **Failure Condition:** A fork exists with one of its branches missing.
 
-**SH-003** — Declared Before It Ran
+**SH-003** — Declared Before Any of Its Steps Was Recorded
 - **Class:** REQUIRED for a verifier
 - **Spec Reference:** §21 §15 items 5 and 6
 - **Expected Output:** Yes, where the branch's event precedes every step of the branch in one chain, or a serving workflow names the branch by its hash. No, where a step came first or is claimed by `covers_steps` or `covers_workflows`, which is labelled retroactive. "Not determinable" where the events are not in one chain.
-- **Failure Condition:** `declared_at` used to decide; "not determinable" reported as yes or no.
+- **Failure Condition:** "Yes" reported as declared before the call was issued; `declared_at` used to decide; "not determinable" reported as yes or no.
 
 **SH-004** — Every Branch Is Accounted For, or Reported
 - **Class:** REQUIRED for a verifier
 - **Spec Reference:** §21 §17
-- **Expected Output:** A branch with no outcome is always reported. "Every declared approach is accounted for" is claimed for a goal only when every workflow involved declares `RECORDED`, every branch was declared before it ran, and each has an outcome. The claim says that an attempt nobody declared or wrote leaves no trace.
-- **Failure Condition:** A completeness claim without all three; a workflow refused its close because a branch is unaccounted for.
+- **Expected Output:** A branch with no outcome is always reported. "Every declared approach is accounted for" is claimed for a goal only when every workflow involved declares `RECORDED` and is closed, every step in them belongs to a declared branch, SH-003 gives "yes" for every branch, and each has an outcome. The claim says that an attempt nobody declared or wrote leaves no trace.
+- **Failure Condition:** A completeness claim without all of these; a workflow refused its close because a branch is unaccounted for.
 
 **SH-005** — Outcomes and Merges Agree With the Record
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §16, §17
-- **Expected Output:** A verifier reports each of these: an outcome that contradicts its branch's steps; `SELECTED` without exactly one `USED` branch, `COMBINED` with fewer than two, `NONE` with any; a merge that omits a branch of its goal; a second merge that does not settle an `UNRESOLVED` one; an `ALL_OF` branch not used in a `SELECTED` or `COMBINED` merge; a missing or unverifiable `source` for work in another Episode; `agreement` between branches that share a `DATA` dependency. A second outcome for one branch, or a branch added after the merge, is reported too.
+- **Expected Output:** A verifier reports each of these: an outcome that contradicts its branch's steps; `SELECTED` without exactly one `USED` branch, `COMBINED` with fewer than two, `NONE` with any; a merge that omits a branch of its goal; a second merge that does not settle an `UNRESOLVED` one; an `ALL_OF` branch not used in a `SELECTED` or `COMBINED` merge; a missing or unverifiable `source` for work in another Episode; `agreement` between branches that share a `DATA` dependency, directly or through their sources; a `hitl_event_id` with no concluded gate behind it. `SELECTED` over an `ALL_OF` fork is reported once for each branch not used. A second outcome for one branch, or a branch added after the merge, is reported too.
 - **Failure Condition:** Any of these passes silently; a `RUNNER` outcome read as the agent's decision; an unreachable source reported as a mismatch.
 
 **SH-006** — Method Key
@@ -338,10 +338,10 @@ REQUIRED of an implementation that declares `shape_capture` `RECORDED`.
 - **Failure Condition:** A conflict with a missing value or fewer than two branches accepted; one left open under another resolution.
 
 **SH-008** — Failed Work Says Why
-- **Class:** REQUIRED of every implementation
+- **Class:** REQUIRED of every implementation, for `4.0.0` nodes
 - **Spec Reference:** §21 §19
-- **Expected Output:** A step or skill that is not `COMPLETED` has `error_type` and `failure_reason`. `CAPTURED` requires `error_detail`. `AUTHORIZATION_DENIED` and `INVALID_INPUT` go with `FAILED`; `CANCELLED` and `OUTCOME_UNKNOWN` with `INTERRUPTED`. A `COMPLETED` one has none of the failure fields. A partial `output_state` is accepted on a step that failed.
-- **Failure Condition:** Any other pairing accepted; an issued call that was refused, cancelled or lost has no step; a missing reason not stated.
+- **Expected Output:** A step or skill that is not `COMPLETED` has `error_type` and `failure_reason`. `CAPTURED` requires `error_detail`. `AUTHORIZATION_DENIED` and `INVALID_INPUT` go with `FAILED`; `CANCELLED` and `OUTCOME_UNKNOWN` with `INTERRUPTED`; `UNKNOWN` with `FAILED`; `TIMEOUT`, `AGENT_ERROR`, `DEPENDENCY_FAILURE` and `SKILL_ERROR` with either. A `COMPLETED` one has none of the failure fields. A partial `output_state` is accepted on a step that failed. A call lost when the Episode froze has no step, and the close of its workflow says so.
+- **Failure Condition:** Any other pairing accepted; any other issued call that was refused, cancelled or lost has no step; a missing reason not stated.
 
 ### 7.3 Time and Order (§18)
 
@@ -356,13 +356,13 @@ REQUIRED of an implementation that declares `shape_capture` `RECORDED`.
 - **Spec Reference:** §21 §18 item 4
 - **Inputs:** a timeout reported from where the call ran; a writer that stops waiting while the call may still be running.
 - **Expected Output:** `FAILED` with `TIMEOUT`; `INTERRUPTED` with `TIMEOUT` and no `finished_at`.
-- **Failure Condition:** The second is recorded as `FAILED`.
+- **Failure Condition:** The second is recorded as `FAILED`; a result that arrives after its step was written is dropped, changes that step, or is recorded as a retry.
 
 **TM-003** — Edges Are What the Event Lists
 - **Class:** REQUIRED
 - **Spec Reference:** §21 §18
 - **Expected Output:** `preceded_by` in `EXECUTION_RECORDED` is authoritative, and each source has an earlier event in the same chain. A verifier reports a stored edge that the event does not list, a listed one that is not stored, and a different `edge_type`.
-- **Failure Condition:** `SEQUENTIAL` recorded where no constraint was applied; an empty list read as "first step"; the rule applied to an edge into a `3.0.0` node.
+- **Failure Condition:** A `PARALLEL` edge refused because the call issued later finished first; `SEQUENTIAL` recorded where no constraint was applied; an empty list read as "first step"; the rule applied to an edge into a `3.0.0` node.
 
 **TM-004** — A Declaration Governs the Events That Name It
 - **Class:** REQUIRED for implementations that declare observation

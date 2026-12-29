@@ -27,7 +27,9 @@ from astp.core.branching import (
 from astp.core.context_v1 import ContextEntryNode
 from astp.core.erasure_v2 import DONE, author_commitment, commit_segment, erase_content
 from astp.core.seal_v2 import SegmentSealInput, compute_spine_root_sav2, spine_leaf_hashes_v2
+from astp.core.ledger_v2 import missing_from_group
 from astp.core.seal_v4 import compute_episode_seal_v4
+from astp.core.seal_version import EpisodeNotOnVersion4, SealVersion, episode_seal_version
 from astp.core.structural_members import structural_member_hash
 from astp.adapters.base_v8 import SegmentRow
 from astp.protocol.errors import BranchOperationError
@@ -41,9 +43,11 @@ def new_store(segments=3, ephemeral=(1,), **row):
     store.episodes[str(ep)] = {"episode_id": str(ep), "episode_status": "ACTIVE"}
     for i in range(segments):
         c, s = author_commitment(store, vault, ep, "p-1")
-        assert commit_segment(store, vault, SegmentRow(**{**dict(
+        older = "author_commitment" in row                 # as an earlier version left it
+        put = store.load_older_segment if older else lambda r: commit_segment(store, vault, r)
+        assert older is (put(SegmentRow(**{**dict(
             node_id=uuid4(), episode_id=ep, schema_version="8.0.0", sequence_index=i, content_hash=sha3_256(bytes([i])), parent_node_id=ep,
-            ephemeral=i in ephemeral, authored_by="p-1", author_commitment=c, author_salt_id=s), **row}))
+            ephemeral=i in ephemeral, authored_by="p-1", author_commitment=c, author_salt_id=s), **row})) is None)
     return store, vault, ep
 
 
@@ -168,3 +172,50 @@ def test_a_store_on_an_earlier_version_is_unchanged():
     r = B.create_branch(store, ep, seg, "try it")
     assert store.branch_points[r.branch_point_id]["spine_root_version"] is None
     assert [w["post_state_hash"] for w in store.wil_entries.values()] == [r.branch_point_id]
+
+
+# ── Episodes that seal under an earlier version (SPEC §5.8.2) ───────────────
+
+def later(ep, n):
+    return SegmentRow(node_id=uuid4(), episode_id=ep, schema_version="8.0.0", sequence_index=n, content_hash="ee" * 32,
+                      authored_by="p-1", author_commitment="aa" * 32)
+
+
+def test_a_version_3_episode_takes_structure_and_no_segment():
+    store, vault, ep = new_store(authored_by=None, author_commitment=None, author_salt_id=None)
+    branch(store, ep)
+    assert BranchPointNode(**next(iter(store.branch_points.values()))).spine_root_version == 3
+    with pytest.raises(EpisodeNotOnVersion4):
+        commit_segment(store, vault, later(ep, 3))
+    assert store.add_segment(later(ep, 3)) is False        # the store refuses it too, in the write itself
+
+
+def test_a_version_1_episode_takes_neither_and_keeps_its_row():
+    store, vault, ep = new_store()
+    r = branch(store, ep)
+    store.branch_points[r.branch_point_id]["spine_merkle_snapshot"] = ""       # as a 4.x writer could leave it
+    store.record._versions.clear()                                             # no write under 8.0.0 yet
+    with pytest.raises(BranchOperationError):
+        branch(store, ep, at=0)
+    assert store.seal_version(ep) == SealVersion(version=1, reason="structural_node_not_committable", subjects=(r.branch_point_id,))
+    with pytest.raises(EpisodeNotOnVersion4):
+        commit_segment(store, vault, later(ep, 3))
+    del store.branch_points[r.branch_point_id]
+    assert store.add_segment(later(ep, 3)) is False and episode_seal_version(store, ep).version == 1
+
+
+def test_a_segment_without_an_author_is_refused():
+    store, vault, ep = new_store()
+    with pytest.raises(ValueError, match="author commitment"):
+        commit_segment(store, vault, later(ep, 3).model_copy(update={"author_commitment": None}))
+    assert store.add_segment(later(ep, 3).model_copy(update={"author_commitment": None})) is False
+    assert episode_seal_version(store, ep).version == 4
+
+
+def test_a_fork_that_landed_in_part_shows():
+    store, _, ep = new_store()
+    B.create_fork(store, str(ep), str(store.segment_rows(ep)[2].node_id), "goal", "why", [{"label": "a"}, {"label": "b"}, {"label": "c"}])
+    entries = store.ledger(ep)
+    (group,) = {e.group_id for e in entries}
+    assert missing_from_group(entries, group) == 0 and missing_from_group(entries[:2], group) == 1
+    assert missing_from_group(entries, "other") is None

@@ -406,7 +406,7 @@ Fixture (from the vector file): two records over the same node (`550e8400-e29b-4
 **SS-001** — Valid, Invalid or Not Checked
 - **Class:** REQUIRED
 - **Spec Reference:** §16.6 rules 1, 3 and 4
-- **Description:** A verifier supports `ed25519` and `ml-dsa-65`. The entries in the vector file verify under both.
+- **Description:** A verifier supports `ed25519` and `ml-dsa-65`. The entries in the vector file verify under both. ML-DSA signing is randomised, so the hashes are over the signatures supplied in the file.
 - **Expected Output:** `signature_entry` hashes:
   ```
   invocation (ml-dsa-65):     0a086c2aca584411e8d4640fb1ae181c151120c7028ab08faf979f2bbe3cd2a5
@@ -420,7 +420,7 @@ Fixture (from the vector file): two records over the same node (`550e8400-e29b-4
 **SS-002** — New Seals Count Post-Quantum Witnesses Only (G-11)
 - **Class:** REQUIRED
 - **Spec Reference:** §16.4.3, G-11
-- **Description:** For a node sealed under `root_version` 4, the WS-008 matching runs over records with a post-quantum scheme.
+- **Description:** For a node sealed under 8.0.0, whatever its `root_version`, the WS-008 matching runs over records with a post-quantum scheme.
 - **Inputs:** a threshold of 1 with one valid `ed25519` record; the same with an `ml-dsa-65` record by another witness added; a threshold of 2 with one `witness_id` under both schemes.
 - **Expected Output:** not met; met; not met. The `ed25519` record stays valid under G-12.
 - **Failure Condition:** The `ed25519` record is counted, or is reported as invalid; an earlier seal's threshold is judged again.
@@ -428,14 +428,15 @@ Fixture (from the vector file): two records over the same node (`550e8400-e29b-4
 **SS-003** — A Seal Does Not Proceed on a Doubt
 - **Class:** REQUIRED
 - **Spec Reference:** §16.6 rule 3, G-11
-- **Description:** Where a record that was not checked could decide the threshold, the result is "not determinable".
+- **Description:** Count once without the records that were not checked, and once as if they were valid. The result is "not determinable" only if the two counts fall on different sides of the threshold. One valid `ml-dsa-65` record and one unchecked record at threshold 1 is "met".
 - **Failure Condition:** The seal proceeds; the result is reported as met or as not met.
 
 **SS-004** — An Erased Author Cannot Be Compared (G-12)
 - **Class:** REQUIRED
 - **Spec Reference:** §4.10.2 rule 3, G-12
-- **Expected Output:** Once the node's author is erased, the self-witness check reads "not checkable". The record's other three conditions are still checked.
-- **Failure Condition:** The record becomes invalid because of the erasure, or the check is reported as passed.
+- **Description:** The erasure's start write records `author_check` on each witness record that exists by then.
+- **Expected Output:** Once the author is erased, a record with `not_self` counts and one with `self` is invalid. One with nothing recorded, such as a record added later, reads "not checkable" and does not count, and a threshold that needed it reads "not re-established". The record's other three conditions are still checked.
+- **Failure Condition:** A record becomes invalid because of the erasure; an unrecorded check is reported as passed; a self-witness is turned into a doubtful one by erasing its author; what was recorded names the author.
 
 ### 4.4 Human Gates Raised Under 8.0.0 (§4.6)
 
@@ -455,20 +456,21 @@ Fixture (from the vector file): two records over the same node (`550e8400-e29b-4
 **HG-002** — Signed Phases
 - **Class:** REQUIRED for the Human-in-the-Loop profile
 - **Spec Reference:** §4.6 rule 1
-- **Expected Output:** An empty list reads "not signed". A list with no post-quantum entry is invalid, as is one in which any entry fails. A list whose only doubt is an unimplemented scheme reads "not checked".
+- **Applies to:** gates raised under 8.0.0. An older gate has one `ed25519` signature and stays valid with it.
+- **Expected Output:** An empty list reads "not signed". A list with no post-quantum entry is invalid. Otherwise the order is: invalid if any entry is invalid, then "not checked" if any scheme is not implemented, then valid.
 - **Failure Condition:** One good entry hides a bad one.
 
 **HG-003** — A Gate's Text Can Be Erased
 - **Class:** REQUIRED for the Human-in-the-Loop profile
 - **Spec Reference:** §4.6, §4.9.3, G-17, G-43
 - **Description:** On a concluded gate, erase the context and the rationale. Rebuild its hashes and check its signatures from what is left.
-- **Expected Output:** No hash moves and both signatures verify. Each text reads "content no longer available" where a `gate_text` tombstone names its commitment, and "content missing, no erasure recorded" where none does. A text that is present and does not match its commitment stops the seal.
-- **Failure Condition:** The seal needs a text; erasure is allowed while the gate is `INVOKED`; either text appears in an audit record.
+- **Expected Output:** No hash moves and both signatures verify. Each text reads "content no longer available" where a `gate_text` tombstone names its commitment, and "content missing, no erasure recorded" where none does. A text that is present and does not match its commitment stops the seal. A request made while the gate is `INVOKED` is pending until it concludes.
+- **Failure Condition:** The seal needs a text; the text of a gate still `INVOKED` is destroyed, or the request is refused; either text appears in an audit record.
 
 **HG-004** — Gates Raised Before 8.0.0
 - **Class:** REQUIRED for the Human-in-the-Loop profile
 - **Spec Reference:** §4.6, §4.9.6
-- **Expected Output:** They keep their version 2 hashes, even when resolved later. A request to erase a person is answered with the limit that these gates hold names and text in the hash.
+- **Expected Output:** They keep their version 2 hashes, even when resolved later. A request to erase a person clears the stored names and texts, and is answered with the limit that these gates hold them in the hash.
 - **Failure Condition:** An older gate is given a version 3 hash; the limit is not reported.
 
 ### 4.5 Renewing Signatures (§16.7)

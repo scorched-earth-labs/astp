@@ -32,6 +32,7 @@ from astp.core.ordering import content_hashes_in_sequence_order
 from astp.adapters.base import as_structural_store
 from astp.adapters.base_v8 import as_record_store
 from astp.core.ledger_v2 import LedgerEntry
+from astp.core.seal_version import EpisodeNotOnVersion4, episode_seal_version
 from astp.core.structural_members import structural_member_hash
 from astp.core.wil import WILOperation
 from astp.protocol.errors import AdapterWriteError, BranchOperationError
@@ -109,7 +110,7 @@ def live_spine_state(store, episode_id: str, through_segment_id: Optional[str] =
     MergePoint's roots bind: "the history it left from".
 
     The version is 4 for a store that implements the 8.0.0 contract, or 3 for an
-    Episode there with a Segment that has no stored author (§5.8.2). For any
+    Episode there that seals under an earlier version (§5.8.2). For any
     other store it is None: the node carries no label, which reads as 2.
 
     The root is None when there is no leaf to root (no non-ephemeral Segment, or
@@ -123,7 +124,7 @@ def live_spine_state(store, episode_id: str, through_segment_id: Optional[str] =
         segments, version = store.spine_segments(str(episode_id)), None
     else:
         rows = records.segment_rows(UUID(str(episode_id)))
-        version = 3 if any(r.author_commitment is None and r.authored_by is None for r in rows) else 4
+        version = 4 if episode_seal_version(records, UUID(str(episode_id))).version == 4 else 3
         segments = [r for r in rows if not r.ephemeral]
     if through_segment_id is not None:
         through = store.segment_sequence_index(str(through_segment_id))
@@ -147,8 +148,18 @@ def live_spine_root(store, episode_id: str, through_segment_id: Optional[str] = 
 def _member_hash(store, node) -> Optional[str]:
     """What an 8.0.0 ledger entry ties itself to, computed before the node is
     written. None for a store on an earlier version, whose entries hold node
-    identifiers."""
-    return structural_member_hash(node) if as_record_store(store) is not None else None
+    identifiers.
+
+    This is also where a new node is refused in an Episode that seals under
+    version 1, whose root commits no structure (§5.8.2)."""
+    records = as_record_store(store)
+    if records is None:
+        return None
+    episode_id = next(getattr(node, f) for f in ("target_episode_id", "origin_episode_id", "episode_id") if getattr(node, f, None))
+    v = episode_seal_version(records, UUID(str(episode_id)), fix=True)
+    if v.version == 1 and not isinstance(node, BranchTerminusNode):        # an open branch may still be ended
+        raise EpisodeNotOnVersion4(f"Episode {episode_id} seals under version 1 ({v.reason}) and takes no further structural node")
+    return structural_member_hash(node)
 
 
 def create_branch(
@@ -692,7 +703,8 @@ def create_fork(
             _write_branch_wil(store, origin_episode_id, str(fork_id), WILOperation.FORK_CREATE)
         else:                                           # an entry names one record, so each sibling has its own
             for fp, member in zip(fork_points, members):
-                _write_branch_wil(store, origin_episode_id, str(fp.fork_point_id), WILOperation.FORK_CREATE, post=member)
+                _write_branch_wil(store, origin_episode_id, str(fp.fork_point_id), WILOperation.FORK_CREATE, post=member,
+                                   group=(str(fork_id), sibling_count))
 
         logger.info(
             f"Fork created: {str(fork_id)[:8]}... "
@@ -2373,7 +2385,8 @@ def conclude_soliloquy(
 
 
 def _write_branch_wil(
-    store, episode_id: str, node_id: str, operation: WILOperation, *, pre: Optional[str] = None, post: Optional[str] = None
+    store, episode_id: str, node_id: str, operation: WILOperation, *, pre: Optional[str] = None, post: Optional[str] = None,
+    group: Tuple[Optional[str], Optional[int]] = (None, None),
 ) -> None:
     """Write a WIL entry for a branch operation.
 
@@ -2402,7 +2415,8 @@ def _write_branch_wil(
             records.add_intent(LedgerEntry(
                 intent_id=uuid4(), operation=operation.value, episode_id=UUID(str(episode_id)), subject_id=node_id,
                 stores_involved=["authoritative_structural"], last_completed_store="authoritative_structural",
-                pre_state_hash=pre or None, post_state_hash=post, status="COMPLETE", initiated_at=now, completed_at=now, concluded_at=now))
+                pre_state_hash=pre or None, post_state_hash=post, status="COMPLETE", initiated_at=now, completed_at=now, concluded_at=now,
+                group_id=group[0], group_size=group[1]))
             return
         store.write_completed_wil_entry(
             intent_id=str(uuid4()),

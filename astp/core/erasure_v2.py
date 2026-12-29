@@ -33,14 +33,17 @@ from astp.core.codicil_v1 import (
     verify_codicil_chain)
 from astp.core.ledger_v2 import LedgerEntry
 from astp.core.seal_v4 import SALT_LENGTH, compute_author_commitment_v1, compute_salt_id_v1, segment_leaf_hash_v3
+from astp.core.seal_version import EpisodeNotOnVersion4, episode_seal_version
+from astp.protocol.witness_v2 import WitnessRecordV2
+from astp.protocol.witness_v3 import author_checks
 
 DONE, PENDING = "done", "pending"
 SCHEMA_VERSION = "8.0.0"
 
 
-class NoStoredAuthor(ValueError):
-    """An older Segment has no author. The Episode takes nothing more under 8.0.0
-    and seals under version 3."""
+class NoStoredAuthor(EpisodeNotOnVersion4):
+    """An older Segment has no author. The Episode takes no further Segment and
+    seals under version 3."""
 
 
 class ErasureRefused(ValueError):
@@ -75,7 +78,13 @@ def author_commitment(store: RecordStoreV8, vault: Vault, episode_id: UUID, auth
 def commit_segment(store: RecordStoreV8, vault: Vault, row: SegmentRow, refs: Iterable[str] = ()) -> bool:
     """Commit a Segment whose content is already in the vault under ``refs``. If
     its author was erased in the meantime, that content is destroyed: no tombstone
-    will ever list it. After any other refusal it is kept, for the caller to retry."""
+    will ever list it. After any other refusal it is kept, for the caller to retry.
+    An Episode that seals under an earlier version takes no Segment at all."""
+    if row.author_commitment is None:
+        raise ValueError("a Segment written under 8.0.0 has an author commitment")
+    v = episode_seal_version(store, row.episode_id, fix=True)
+    if v.version != 4:
+        raise EpisodeNotOnVersion4(f"Episode {row.episode_id} seals under version {v.version} ({v.reason}) and takes no further Segment")
     if store.add_segment(row):
         return True
     if row.author_salt_id is not None and store.author_salt(row.episode_id, row.authored_by) != row.author_salt_id:
@@ -92,9 +101,12 @@ def assign_older_authors(store: RecordStoreV8, vault: Vault, episode_id: UUID, *
         return
     if store.episode(episode_id)[1] is not None:
         raise ErasureRefused("a sealed Episode is never assigned")
-    older = [s for s in store.segment_rows(episode_id) if s.author_commitment is None]
-    if any(not s.authored_by for s in older):
+    v = episode_seal_version(store, episode_id, fix=True)
+    if v.version == 3:
         raise NoStoredAuthor(f"Episode {episode_id} has a Segment with no stored author")
+    if v.version != 4:
+        raise EpisodeNotOnVersion4(f"Episode {episode_id} seals under version {v.version}, which binds no author")
+    older = [s for s in store.segment_rows(episode_id) if s.author_commitment is None]
     drawn = {author: _draw(vault) for author in {s.authored_by for s in older}}
     values = {s.node_id: (compute_author_commitment_v1(s.authored_by, drawn[s.authored_by][0]), drawn[s.authored_by][1]) for s in older}
     audit = {"delta_type": "AUTHOR_COMMITMENT_ASSIGNED", "episode_id": str(episode_id), "human_actor": None, "agent_id": agent_id,
@@ -109,7 +121,7 @@ def assign_older_authors(store: RecordStoreV8, vault: Vault, episode_id: UUID, *
 # ── the erasure ─────────────────────────────────────────────────────────────
 
 def _start(store: RecordStoreV8, vault: Vault, job_id: UUID, episode_id: UUID, erased_by: str, author: Optional[str],
-           describe: Callable[[], Tuple[dict, Tuple[str, ...]]], fields: dict) -> ErasureJob:
+           describe: Callable[[], Tuple[dict, Tuple[str, ...]]], fields: dict, checks: Optional[Dict[str, str]] = None) -> ErasureJob:
     target, refs = describe()                               # before the eraser can be given a salt of their own
     if erased_by == author:
         # The new salt must exist before the tombstone does. It is not in force
@@ -118,7 +130,7 @@ def _start(store: RecordStoreV8, vault: Vault, job_id: UUID, episode_id: UUID, e
         commitment = compute_author_commitment_v1(erased_by, salt)
     else:
         commitment, salt_id = author_commitment(store, vault, episode_id, erased_by)
-    job = ErasureJob(job_id=job_id, episode_id=episode_id, eraser=erased_by, refs=refs, tombstone=ErasureTombstoneV2(
+    job = ErasureJob(job_id=job_id, episode_id=episode_id, eraser=erased_by, refs=refs, author_checks=checks or {}, tombstone=ErasureTombstoneV2(
         tombstone_id=job_id, episode_id=episode_id, erased_by_commitment=commitment, erased_by_salt_id=salt_id, **target, **fields))
     intent = LedgerEntry(intent_id=job_id, operation="CONTENT_ERASE", episode_id=episode_id, subject_id=str(job_id),
                          stores_involved=["durable_content", "authoritative_structural"], pre_state_hash=target["target_hash"],
@@ -130,14 +142,17 @@ def _start(store: RecordStoreV8, vault: Vault, job_id: UUID, episode_id: UUID, e
 
 
 def erase_author(store: RecordStoreV8, vault: Vault, *, job_id: UUID, episode_id: UUID, author: str, erased_by: str,
-                 erased_at: datetime, erasure_authority: str, erasure_request_id: str, agent_id: str, session_id: str) -> str:
+                 erased_at: datetime, erasure_authority: str, erasure_request_id: str, agent_id: str, session_id: str,
+                 witness_records: Iterable[WitnessRecordV2] = ()) -> str:
     """Start an author erasure and run it as far as it will go. Repeating the call
-    with the same ``job_id`` continues it."""
+    with the same ``job_id`` continues it. ``witness_records`` are those of a node
+    this author wrote: whether each is a self-witness (G-12) is recorded in the
+    start write, because it cannot be checked afterwards."""
     if store.job(job_id) is None:
         status, sealed_at, _ = store.episode(episode_id)
         if status not in SEGMENT_STATES | CODICIL_STATES:
             return PENDING                                  # sealing: nothing is stored or destroyed yet
-        if sealed_at is None:
+        if sealed_at is None and episode_seal_version(store, episode_id, fix=True).version == 4:
             assign_older_authors(store, vault, episode_id, agent_id=agent_id, session_id=session_id)
 
         def describe():
@@ -148,7 +163,8 @@ def erase_author(store: RecordStoreV8, vault: Vault, *, job_id: UUID, episode_id
                 raise ErasureRefused("this Episode holds nothing by that author")
             return (dict(target_kind="author", target_hash=salt_id, segment_ids=mine), (_salt_ref(salt_id),) if salt_id else ())
         _start(store, vault, job_id, episode_id, erased_by, author, describe,
-               dict(erased_at=erased_at, erasure_authority=erasure_authority, erasure_request_id=erasure_request_id))
+               dict(erased_at=erased_at, erasure_authority=erasure_authority, erasure_request_id=erasure_request_id),
+               author_checks(witness_records, author))
     return run_erasure(store, vault, job_id, now=erased_at)
 
 
@@ -162,7 +178,9 @@ def erase_content(store: RecordStoreV8, vault: Vault, *, job_id: UUID, episode_i
         found = store.erasable(kind, target_hash)
         if found is None or found.state != "present":
             raise ErasureRefused("there is nothing there to erase")
-        if sealed_at is None:
+        if found.pending:
+            return PENDING                                  # a gate still INVOKED: it cannot be concluded without its context
+        if sealed_at is None and episode_seal_version(store, episode_id, fix=True).version == 4:
             assign_older_authors(store, vault, episode_id, agent_id=agent_id, session_id=session_id)
         target = dict(target_kind=kind, target_hash=target_hash, entry_id=found.entry_id, segment_ids=list(found.segment_ids))
         _start(store, vault, job_id, episode_id, erased_by, None, lambda: (target, found.refs),
@@ -223,7 +241,7 @@ def _write_tombstone(store: RecordStoreV8, vault: Vault, job: ErasureJob, now: d
         # the eraser was erased in the meantime: the tombstone keeps its commitment, the carrier names no one under it
         commitment, salt_id = author_commitment(store, vault, job.episode_id, job.eraser)
         who = dict(author_commitment=commitment, author_salt_id=salt_id)
-    if status in SEGMENT_STATES:
+    if status in SEGMENT_STATES and episode_seal_version(store, job.episode_id).version == 4:      # else it waits for the close
         rows = store.segment_rows(job.episode_id)
         last = rows[-1] if rows else None
         row = SegmentRow(node_id=job.job_id, episode_id=job.episode_id, node_type="erasure_tombstone", schema_version=SCHEMA_VERSION,

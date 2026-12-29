@@ -145,3 +145,16 @@ def test_a_partial_consultation_is_neither_done_nor_absent(node, found, particip
 
 def test_a_tier_2_operation_is_never_recovered():
     assert not is_recovery_candidate(entry(), tier=2, now=T + 9 * WINDOW, window=WINDOW)
+
+
+def test_the_stored_intent_says_which_attempt_closed_the_episode():
+    mine, other = UUID(int=1), UUID(int=9)
+    assert episode_status_landed("EPISODE_CLOSE", "CLOSED", intent_id=mine, recorded_intent=mine)
+    assert episode_status_landed("EPISODE_CLOSE", "CLOSED", intent_id=mine, recorded_intent=other) is False
+
+
+def test_a_group_is_named_and_counted_together():
+    assert entry(group_id="f", group_size=3).group_size == 3
+    for bad in ({"group_id": "f"}, {"group_size": 2}, {"group_id": "f", "group_size": 0}):
+        with pytest.raises(ValueError):
+            entry(**bad)

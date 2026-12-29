@@ -505,5 +505,185 @@
       "schema_version": "8.0.0",
       "codicil_hash": "71ebfecf2c5215947ac64b75cbe66ad8dcb2c1ca7c5e0fbd47f2754f274fdbe6"
     }
-  ]
+  ],
+  "structure_8_0_0": {
+    "branch_point": {
+      "branch_point_id": "00000000-0000-4000-8000-000000000901",
+      "episode_id": "550e8400-e29b-41d4-a716-446655440000",
+      "branch_id": "00000000-0000-4000-8000-000000000902",
+      "source_segment_id": "00000000-0000-4000-8000-000000000004",
+      "spine_merkle_snapshot": "685dcbcc1ce3ae82de09906ee2acdd468b69fa2c2f71d76d0910a3ec04207dd5",
+      "branch_type": "EXPLORATORY",
+      "declaration_type": "EXPLICIT",
+      "created_at": "2027-01-01T00:00:00.123000+00:00",
+      "parent_hash": null,
+      "spine_root_version": 4,
+      "member_hash": "59856194e819d587c2617b158852284e0dbb4e72ade52a029cdbbd419513c6a8"
+    },
+    "gate": {
+      "hitl_request_id": "req-9",
+      "gate_type": "APPROVAL_REQUIRED",
+      "requesting_agent": "agent-α",
+      "context_json": "{\"why\":\"é\"}",
+      "context_commitment": "56e292fb9777fd92d72b21657a884f8237ba51194472fb69bd8e8ae10992b06e",
+      "status": "TIMED_OUT",
+      "decision": "REJECTED",
+      "resolved_by": "system:timeout",
+      "rationale_commitment": null,
+      "hitl_event_id": "00000000-0000-4000-8000-000000000903",
+      "context_salt_hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+      "invoked_at": "2027-01-01T00:00:00.123000+00:00",
+      "resolved_at": "2027-01-01T01:00:00.123000+00:00",
+      "context_hash": "911e7cd9707914aedf07ca67d114e9ecba96d44c976d979269013a548dc54e8c",
+      "resolution_hash": "8bb1a182eb2e816e5c9b000bbe3d455097bc4d130cf729b33e9171107e19654f",
+      "member_hash": "861ce647ae5422b4d35f91f6065f4682fc6e95bf45749f40549b10d329293e1c"
+    },
+    "seal_v4": {
+      "episode_id": "550e8400-e29b-41d4-a716-446655440000",
+      "spine_root": "43ef3bc9c983b8236698efb80e20fc9e895d4a2aca285ae72cf19f552babd8e0",
+      "signal_manifest_hash": "70dbc8e8f2e87b63e49187979b14ad56ba11219b42be132015c23dcad36acb43",
+      "structural_manifest_hash": "4e5e7d62b5edd40bf8f365365bbc05ce904ae103cd82687e9ce4fac349724825",
+      "exclusion_hash": "3112e55f96859106d64628c88fb0fb03e3abf15cbc2323879f0e61c40caa82c1",
+      "context_manifest_hash": "94e7681209cb0315427622aee9b22abf832e5e35ba653cf7e692faa413e75df7",
+      "capture_posture": "declared_only",
+      "context_entry_count": 7,
+      "episode_root_hash": "e76abfee9e58cba22a610eacb8ef691dde90cc4019c0ed3e9b23e80899f48e29",
+      "leaf_count": 8,
+      "spine_algorithm_version": 4,
+      "ordering_version": 2,
+      "hash_version": 3
+    }
+  },
+  "seal_versions": {
+    "cases": [
+      {
+        "case": "nothing in the way",
+        "episode_id": "550e8400-e29b-41d4-a716-446655440000",
+        "older_segments_without_author": [],
+        "uncommittable_nodes": [],
+        "seal_version": 4,
+        "reason": null,
+        "subjects": [],
+        "takes_a_new_segment": true
+      },
+      {
+        "case": "an older Segment has no author",
+        "episode_id": "550e8400-e29b-41d4-a716-446655440000",
+        "older_segments_without_author": [
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        "uncommittable_nodes": [],
+        "seal_version": 3,
+        "reason": "segment_without_author",
+        "subjects": [
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        "takes_a_new_segment": false
+      },
+      {
+        "case": "a structural node cannot be committed",
+        "episode_id": "550e8400-e29b-41d4-a716-446655440000",
+        "older_segments_without_author": [],
+        "uncommittable_nodes": [
+          "00000000-0000-4000-8000-000000000910"
+        ],
+        "seal_version": 1,
+        "reason": "structural_node_not_committable",
+        "subjects": [
+          "00000000-0000-4000-8000-000000000910"
+        ],
+        "takes_a_new_segment": false
+      },
+      {
+        "case": "the identifier is not a UUID",
+        "episode_id": "episode-7",
+        "older_segments_without_author": [],
+        "uncommittable_nodes": [],
+        "seal_version": 1,
+        "reason": "episode_id_not_uuid",
+        "subjects": [
+          "episode-7"
+        ],
+        "takes_a_new_segment": false
+      },
+      {
+        "case": "two rows apply",
+        "episode_id": "550e8400-e29b-41d4-a716-446655440000",
+        "older_segments_without_author": [
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        "uncommittable_nodes": [
+          "00000000-0000-4000-8000-000000000910"
+        ],
+        "seal_version": 1,
+        "reason": "structural_node_not_committable",
+        "subjects": [
+          "00000000-0000-4000-8000-000000000910"
+        ],
+        "takes_a_new_segment": false
+      }
+    ],
+    "checks": [
+      {
+        "sealed_under": 4,
+        "recorded_reason": null,
+        "recorded_subjects": [],
+        "older_segments_without_author": [],
+        "uncommittable_nodes": [],
+        "report": "justified"
+      },
+      {
+        "sealed_under": 3,
+        "recorded_reason": "segment_without_author",
+        "recorded_subjects": [
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        "older_segments_without_author": [
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        "uncommittable_nodes": [],
+        "report": "justified"
+      },
+      {
+        "sealed_under": 3,
+        "recorded_reason": null,
+        "recorded_subjects": [],
+        "older_segments_without_author": [
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        "uncommittable_nodes": [],
+        "report": "unjustified"
+      },
+      {
+        "sealed_under": 1,
+        "recorded_reason": null,
+        "recorded_subjects": [],
+        "older_segments_without_author": [],
+        "uncommittable_nodes": [],
+        "report": "unjustified"
+      },
+      {
+        "sealed_under": 3,
+        "recorded_reason": "segment_without_author",
+        "recorded_subjects": [
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        "older_segments_without_author": [],
+        "uncommittable_nodes": [],
+        "report": "unjustified"
+      },
+      {
+        "sealed_under": 1,
+        "recorded_reason": "structural_node_not_committable",
+        "recorded_subjects": [
+          "00000000-0000-4000-8000-000000000910"
+        ],
+        "older_segments_without_author": [],
+        "uncommittable_nodes": [
+          "00000000-0000-4000-8000-000000000910"
+        ],
+        "report": "justified"
+      }
+    ]
+  }
 }

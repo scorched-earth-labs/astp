@@ -66,7 +66,7 @@ committed = commit_segment(store, vault, SegmentRow(
 
 On an Episode's first write under 8.0.0, call `assign_older_authors` once. It gives every older Segment a salted commitment and records that it did so. Their `hash_version` and `leaf_hash` do not change; the version 3 leaf is computed at seal.
 
-It raises `NoStoredAuthor` if any older Segment has no stored author. That Episode seals under version 3, and the reason is reported. The other exceptions are in §5.8.2. Sealed Episodes are left alone.
+It raises `NoStoredAuthor` if any older Segment has no stored author. That Episode is on version 3. `astp.core.seal_version.episode_seal_version(store, episode_id, fix=True)` decides which version an Episode is on, and the shared operations call it before their first write. The answer is stored and never changes. An Episode on version 3 takes structure and no further Segment; one on version 1 takes neither (§5.8.2). Write `reason` and `subjects` to the `CrystallizationDelta` at the seal. Sealed Episodes are left alone.
 
 ## 6. Sealing
 
@@ -102,7 +102,7 @@ A chain shows that nothing was removed from the middle. Only an anchored head sh
 Write the intent before the first store write, with the hashes §12.6 names. Then:
 
 - a write that was refused is `NOT_PERFORMED`, never `COMPLETE`;
-- a write whose result is unknown is `FAILED`, and recovery decides;
+- a write whose result is unknown is `FAILED`, and recovery decides once the window has passed;
 - a writer stops when the provisional window closes, because recovery may start then;
 - a `reason` is a documented code, never an exception message, which may hold content.
 

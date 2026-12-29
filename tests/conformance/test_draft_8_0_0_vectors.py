@@ -294,3 +294,33 @@ def test_tombstone_refuses_the_salt_it_destroys():
     t = {k: v for k, v in J["tombstones"]["author"].items() if k != "tombstone_hash"}
     with pytest.raises(ValueError):
         C.compute_erasure_tombstone_hash_v2(C.ErasureTombstoneV2(**{**t, "erased_by_salt_id": t["target_hash"]}))
+
+
+# ── structure written under 8.0.0, and the version an Episode seals under ───
+
+def test_structure_written_under_8_0_0():
+    x = J["structure_8_0_0"]
+    b, g, s = x["branch_point"], x["gate"], x["seal_v4"]
+    through = [i["leaf_hash_v3"] for i in J["segments"][:5]]
+    assert b["spine_merkle_snapshot"] == ref_tree(through) and b["source_segment_id"] == J["segments"][4]["node_id"]
+    assert b["member_hash"] == sha(b"BRANCH_POINT:v2:" + uu(b["branch_point_id"]) + uu(b["episode_id"]) + uu(b["branch_id"])
+                                   + uu(b["source_segment_id"]) + hs(b["spine_merkle_snapshot"]) + st(b["branch_type"])
+                                   + st(b["declaration_type"]) + ts(b["created_at"]) + op(hs, b["parent_hash"])).hex()
+    text = sha(b"HITL_TEXT:v1:" + uu(g["hitl_event_id"]) + st("context_json") + by(bytes.fromhex(g["context_salt_hex"])) + st(g["context_json"])).hex()
+    context = sha(b"HITL_CONTEXT:v3:" + uu(g["hitl_event_id"]) + st(g["hitl_request_id"]) + uu(J["episode_id"]) + st(g["gate_type"])
+                  + st(g["requesting_agent"]) + ts(g["invoked_at"]) + hs(text)).hex()
+    resolution = sha(b"HITL_RESOLUTION:v3:" + uu(g["hitl_event_id"]) + st(g["decision"]) + st(g["resolved_by"]) + ts(g["resolved_at"])
+                     + op(hs, g["rationale_commitment"])).hex()
+    assert (g["context_commitment"], g["context_hash"], g["resolution_hash"]) == (text, context, resolution)
+    assert g["member_hash"] == sha(b"HITL_NODE:v3:" + hs(context) + hs(resolution) + ls(hs, []) + ls(hs, [])).hex()
+    assert s["structural_manifest_hash"] == ref_set(b"STRUCTURAL_MANIFEST:v1:", [*J["structural_members"], b["member_hash"], g["member_hash"]])
+    assert s["episode_root_hash"] == sha(b"EPISODE_ROOT:v3:" + uu(J["episode_id"]) + b"".join(hs(s[k]) for k in (
+        "spine_root", "signal_manifest_hash", "structural_manifest_hash", "exclusion_hash", "context_manifest_hash"))).hex()
+
+
+def test_seal_version_cases():
+    x = J["seal_versions"]
+    assert [(c["seal_version"], c["reason"], c["takes_a_new_segment"]) for c in x["cases"]] == [
+        (4, None, True), (3, "segment_without_author", False), (1, "structural_node_not_committable", False),
+        (1, "episode_id_not_uuid", False), (1, "structural_node_not_committable", False)]
+    assert [c["report"] for c in x["checks"]] == ["justified", "justified", "unjustified", "unjustified", "unjustified", "justified"]

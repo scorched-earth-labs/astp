@@ -24,7 +24,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Optional, Union
+from typing import List, Optional, Union
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -119,6 +119,10 @@ class CrystallizationContent(BaseModel):
     # None on records written before 4.3.0 (interpret as legacy per §5.8).
     spine_algorithm_version: Optional[int] = None
     ordering_version: Optional[int] = None
+    # Why a seal made under 8.0.0 is under version 1 or 3, and which stored records
+    # give the reason (SPEC §5.8.2). Outside the hash, and rechecked by a verifier.
+    seal_version_reason: Optional[str] = None
+    seal_version_subjects: Optional[List[str]] = None
 
 
 # ── CrystallizationDeltaNode ────────────────────────────────────────────────

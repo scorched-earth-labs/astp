@@ -122,7 +122,8 @@ OutcomeState = _enum("OutcomeState", "USED DISCARDED REJECTED ABANDONED FAILED N
 DecidedBy = _enum("DecidedBy", "AGENT HUMAN RUNNER")
 MergeResolution = _enum("MergeResolution", "SELECTED COMBINED NONE UNRESOLVED")
 
-_ERROR_STATUS = {"AUTHORIZATION_DENIED": "FAILED", "INVALID_INPUT": "FAILED",
+# any other error_type goes with either status
+_ERROR_STATUS = {"UNKNOWN": "FAILED", "AUTHORIZATION_DENIED": "FAILED", "INVALID_INPUT": "FAILED",
                  "CANCELLED": "INTERRUPTED", "OUTCOME_UNKNOWN": "INTERRUPTED"}
 
 

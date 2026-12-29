@@ -31,7 +31,10 @@ from pathlib import Path
 from uuid import UUID
 
 from astp.core import codicil_v1 as C
+from astp.core import hitl_v3 as G
 from astp.core import seal_v4 as V
+from astp.core.seal_v2 import compute_branch_point_hash_v2
+from astp.core.seal_version import NO_STORED_AUTHOR, NODE_NOT_COMMITTABLE, SealVersion, check_seal_version, seal_version_for
 
 OUT = Path(__file__).with_name("author-seal-codicil.json")
 ROOT = Path(__file__).resolve().parents[1]
@@ -146,6 +149,46 @@ def build() -> dict:
         c.codicil_hash = prior = C.compute_codicil_hash_v1(c)
         chain.append(c)
 
+    # structure written under 8.0.0: a branch that binds a version 4 live root, and a gate
+    # that timed out unsigned. Sealed apart, so the values above stay those of 5.0.0.
+    live = V.compute_spine_root_sav4(segments[:5])
+    bp = dict(branch_point_id=nid(0x901), episode_id=ep, branch_id=nid(0x902), source_segment_id=segments[4].node_id,
+              spine_merkle_snapshot=live, branch_type="EXPLORATORY", declaration_type="EXPLICIT", created_at=t, parent_hash=None)
+    gate = G.resolve_gate(G.raise_gate(
+        hitl_event_id=nid(0x903), hitl_request_id="req-9", episode_id=ep, gate_type="APPROVAL_REQUIRED", requesting_agent=agent,
+        invoked_at=t, context_json='{"why":"é"}', context_salt=bytes(range(128, 160))),
+        status="TIMED_OUT", decision="REJECTED", resolved_by="system:timeout", resolved_at=t + timedelta(hours=1))
+    added = [compute_branch_point_hash_v2(**bp), G.gate_member_hash(gate)]
+    seal_8 = V.compute_episode_seal_v4(ep, segments, capture_posture="declared_only", context_entry_hashes=entry_hashes,
+                                       signal_content_hashes=b5["signals"], ephemeral_segments=ephemeral, structural_member_hashes=members + added)
+    structure = {
+        "branch_point": {**{k: str(v) if isinstance(v, UUID) else v for k, v in bp.items()}, "created_at": t.isoformat(), "spine_root_version": 4,
+                         "member_hash": added[0]},
+        "gate": {**{f: getattr(gate, f) for f in ("hitl_request_id", "gate_type", "requesting_agent", "context_json", "context_commitment",
+                                                  "status", "decision", "resolved_by", "rationale_commitment")},
+                 "hitl_event_id": str(gate.hitl_event_id), "context_salt_hex": gate.context_salt.hex(), "invoked_at": gate.invoked_at.isoformat(),
+                 "resolved_at": gate.resolved_at.isoformat(), "context_hash": G.compute_hitl_context_hash_v3(gate),
+                 "resolution_hash": G.compute_hitl_resolution_hash_v3(gate), "member_hash": added[1]},
+        "seal_v4": dump(seal_8),
+    }
+
+    # which version an unsealed Episode is on, and whether it takes a new Segment
+    def on(name, episode_id=str(ep), authorless=(), nodes=()):
+        v = seal_version_for(episode_id=episode_id, segments_without_author=authorless, uncommittable_nodes=nodes)
+        return {"case": name, "episode_id": episode_id, "older_segments_without_author": list(authorless), "uncommittable_nodes": list(nodes),
+                "seal_version": v.version, "reason": v.reason, "subjects": list(v.subjects), "takes_a_new_segment": v.version == 4}
+    s0, n0 = str(segments[0].node_id), str(nid(0x910))
+    cases = [on("nothing in the way"), on("an older Segment has no author", authorless=[s0]), on("a structural node cannot be committed", nodes=[n0]),
+             on("the identifier is not a UUID", "episode-7"), on("two rows apply", authorless=[s0], nodes=[n0])]
+    check = lambda version, reason, subjects, **kw: {
+        "sealed_under": version, "recorded_reason": reason, "recorded_subjects": subjects,
+        "older_segments_without_author": kw.get("a", []), "uncommittable_nodes": kw.get("n", []),
+        "report": check_seal_version(SealVersion(version=version, reason=reason, subjects=subjects), episode_id=ep,
+                                     segments_without_author=kw.get("a", []), uncommittable_nodes=kw.get("n", []))}
+    seal_versions = {"cases": cases, "checks": [
+        check(4, None, []), check(3, NO_STORED_AUTHOR, [s0], a=[s0]), check(3, None, [], a=[s0]), check(1, None, []),
+        check(3, NO_STORED_AUTHOR, [s0]), check(1, NODE_NOT_COMMITTABLE, [n0], n=[n0])]}
+
     return {
         "status": "DRAFT 8.0.0 - not ratified; values may change",
         "hash": "SHA3-256 over the domain prefix and the SPEC 5.1.1 field encoding",
@@ -173,6 +216,8 @@ def build() -> dict:
         "adoption_record_hash": adoption,
         "tombstones": {k: {**dump(x), "tombstone_hash": C.compute_erasure_tombstone_hash_v2(x)} for k, x in tombs.items()},
         "codicil_chain": [dump(c) for c in chain],
+        "structure_8_0_0": structure,
+        "seal_versions": seal_versions,
     }
 
 

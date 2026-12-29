@@ -105,7 +105,7 @@ class Build:
 
     def workflow(self, **kw):
         return self.add(L.WorkflowDeclarationV4, **{**dict(workflow_name="w", declared_by="agent", declared_at=T0,
-                                                          shape_capture="RECORDED"), **kw})
+                                                          shape_capture="RECORDED", status="COMPLETED"), **kw})
 
     def goal(self, **kw):
         return self.add(L.ExecutionGoal, **{**dict(statement=text("goal"), required=True), **kw})
@@ -154,6 +154,11 @@ def test_two_alternatives_and_one_used():
     b.merge("SELECTED", [(x, b.outcome(x, "USED")), (y, b.outcome(y, "DISCARDED"))], "fresher")
     assert b.codes() == []
     assert accounted_for(b.record(), b.g) == (True, [])
+    stray = b.step()                                              # work that left a trace and belongs to nothing declared
+    assert accounted_for(b.record(), b.g) == (False, [f"step {stray} belongs to no declared branch"])
+    b.nodes.pop()
+    b.nodes[0] = b.nodes[0].model_copy(update={"status": W.WorkflowStatus.IN_PROGRESS})
+    assert "still open" in accounted_for(b.record(), b.g)[1][0]
 
 
 def test_retry_then_success_is_transient_only_when_the_input_was_the_same():
@@ -561,3 +566,47 @@ def test_closing_a_workflow_does_not_move_its_hash():
     b.nodes[0] = b.nodes[0].model_copy(update={"status": W.WorkflowStatus.FAILED, "error_detail": text("why"),
                                                "status_updated_at": T0 + timedelta(1)})
     assert b.hash(b.w) == before
+
+
+def test_agreement_is_followed_through_the_steps_a_source_depends_on():
+    b = Build()
+    data = lambda i: dict(depends_on=[dict(node_id=i, kind="DATA")], depends_on_complete=True)
+    root = b.step()
+    left, right = b.step(**data(root)), b.step(**data(root))
+    _, (x, y) = b.fork()
+    b.step(x, **data(left)), b.step(y, **data(right))
+    b.merge("SELECTED", [(x, b.outcome(x, "USED")), (y, b.outcome(y, "DISCARDED"))], "agreement")
+    assert b.codes() == ["AGREEMENT_MAY_NOT_BE_INDEPENDENT"]
+
+
+def test_null_and_an_empty_list_hash_differently():
+    b = Build()
+    s = b.get(b.step())
+    assert L.compute_layer3_content_hash_v4(s) != L.compute_layer3_content_hash_v4(s.model_copy(update={"depends_on": []}))
+
+
+@pytest.mark.parametrize("error,failed,interrupted", [
+    ("AUTHORIZATION_DENIED", True, False), ("INVALID_INPUT", True, False), ("UNKNOWN", True, False), ("CANCELLED", False, True),
+    ("OUTCOME_UNKNOWN", False, True), ("TIMEOUT", True, True), ("AGENT_ERROR", True, True), ("DEPENDENCY_FAILURE", True, True),
+    ("SKILL_ERROR", True, True)])
+def test_every_error_type_has_its_statuses(error, failed, interrupted):
+    for status, allowed in (("FAILED", failed), ("INTERRUPTED", interrupted)):
+        b = Build()
+        if allowed:
+            b.step(ok=False, error_type=error, status=status)
+        else:
+            with pytest.raises(Layer3GovernanceError):
+                b.step(ok=False, error_type=error, status=status)
+
+
+def test_a_human_decision_names_a_gate_that_concluded():
+    b = Build()
+    x, gate = b.branch(), UUID(int=900)
+    b.step(x)
+    b.merge("SELECTED", [(x, b.outcome(x, "USED", "operator_decision", decided_by_kind="HUMAN", hitl_event_id=gate))])
+    r = b.record()
+    assert verify_shape(r) == []                                  # the gates are out of reach, so nothing is claimed
+    r.concluded_gates = set()
+    assert [f.code for f in verify_shape(r)] == ["GATE_NOT_CONCLUDED"]
+    r.concluded_gates = {gate}
+    assert verify_shape(r) == []

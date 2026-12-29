@@ -211,6 +211,13 @@ def test_the_author_cannot_witness_and_an_erased_author_cannot_be_checked():
     r = witness(PQ, "a")
     assert W.check_witness_record(r, "a") == S.INVALID
     assert W.check_witness_record(r, None) == W.AUTHOR_NOT_CHECKABLE
+    other = witness(PQ, "b")
+    recorded = W.author_checks([r, other], "a")                   # what the erasure's start keeps
+    assert recorded == {r.commitment_hash: "self", other.commitment_hash: "not_self"} and "a" not in recorded.values()
+    assert W.check_witness_record(r, None, recorded) == S.INVALID and W.check_witness_record(other, None, recorded) == S.VALID
+    assert W.witness_threshold([r, other], None, 1, recorded) == "met"
+    assert W.witness_threshold([other], None, 1) == "not_re_established"
+    assert W.witness_threshold([unchecked("c")], None, 1) == "not_determinable"
     for change in ({"root": "22" * 32}, {"public_key_fingerprint": "22" * 32}):
         assert W.check_witness_record(r.model_copy(update=change), "x") == S.INVALID
 

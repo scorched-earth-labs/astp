@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict
 from astp.core.codicil_v1 import ChainedCodicil, ErasureTombstoneV2
 from astp.core.ledger_v2 import LedgerEntry
 from astp.core.seal_v4 import SegmentSealInputV4
+from astp.core.seal_version import SealVersion
 
 
 SEGMENT_STATES = frozenset({"CREATED", "ACTIVE", "PENDING_HITL", "CLOSING", "CRYSTALLIZED"})   # G-1 freezes every other
@@ -89,6 +90,7 @@ class Erasable(_Row):
     segment_ids: Tuple[UUID, ...] = ()
     refs: Tuple[str, ...] = ()                 # vault keys, salts first
     state: str = "present"
+    pending: bool = False                      # a gate still INVOKED: its text is erased once it concludes
 
 
 class ErasureJob(_Row):
@@ -99,6 +101,7 @@ class ErasureJob(_Row):
     tombstone: ErasureTombstoneV2
     refs: Tuple[str, ...] = ()
     eraser: Optional[str] = None
+    author_checks: Dict[str, str] = {}         # witness commitment_hash -> "self" or "not_self" (G-12), kept for good
     done: bool = False
 
 
@@ -121,13 +124,27 @@ class RecordStoreV8(ABC):
         """``(status, sealed_at, episode_root_hash)``."""
 
     @abstractmethod
+    def seal_version(self, episode_id: UUID) -> Optional[SealVersion]:
+        """What was fixed at the Episode's first write under 8.0.0, if anything was."""
+
+    @abstractmethod
+    def fix_seal_version(self, episode_id: UUID, value: SealVersion) -> SealVersion:
+        """Store it if there is none. Returns the one in force. It never changes."""
+
+    @abstractmethod
+    def uncommittable_nodes(self, episode_id: UUID) -> List[str]:
+        """Structural nodes and gates written before 8.0.0 that no manifest can
+        hold (SPEC §5.8.2), by identifier."""
+
+    @abstractmethod
     def segment_rows(self, episode_id: UUID) -> List[SegmentRow]:
         """Every Segment, ephemeral ones included, in sequence order."""
 
     @abstractmethod
     def add_segment(self, row: SegmentRow) -> bool:
-        """False, and no write, if ``sequence_index`` is not the next one, the
-        Episode takes no Segment, or the author's salt is no longer the current
+        """False, and no write, if the row has no author commitment,
+        ``sequence_index`` is not the next one, the Episode takes no Segment or is
+        fixed on a seal version other than 4, or the author's salt is no longer the current
         one. True if the same row is already there."""
 
     @abstractmethod

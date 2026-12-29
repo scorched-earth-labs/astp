@@ -28,7 +28,7 @@ from astp.core.layer3_v4 import (
     BranchCondition, BranchOrigin, BranchOutcome, DependencyKind, ExecutionBranch, ExecutionFork, ExecutionGoal, ExecutionMerge,
     ExecutionNodeV4, Layer3Node, MergeResolution, OutcomeState, ShapeCapture, Sufficiency, WorkflowDeclarationV4,
     compute_layer3_content_hash_v4, same_content)
-from astp.core.workflow_execution import ExecutionStatus, Layer3GovernanceError
+from astp.core.workflow_execution import ExecutionStatus, Layer3GovernanceError, WorkflowStatus
 
 
 class Finding(NamedTuple):
@@ -50,6 +50,7 @@ class ShapeRecord:
     nodes: List[Layer3Node]
     stored_hashes: Dict[UUID, str] = field(default_factory=dict)
     audit: Dict[UUID, Position] = field(default_factory=dict)
+    concluded_gates: Optional[Set[UUID]] = None            # None: the verifier cannot reach the gates, so none is judged
 
     def __post_init__(self) -> None:
         def of(kind):
@@ -146,6 +147,12 @@ def accounted_for(r: ShapeRecord, goal_id: UUID) -> Tuple[bool, List[str]]:
     for w in sorted(involved, key=str):
         if w not in r.workflows or r.workflows[w].shape_capture is not ShapeCapture.RECORDED:
             why.append(f"workflow {w} does not declare RECORDED")
+        elif r.workflows[w].status in (WorkflowStatus.DECLARED, WorkflowStatus.IN_PROGRESS):
+            why.append(f"workflow {w} is still open, so a branch can be added")
+    claimed = {s for b in r.branches.values() for s in branch_steps(r, b.node_id)}
+    for s in r.steps.values():
+        if s.workflow_id in involved and s.node_id not in claimed:
+            why.append(f"step {s.node_id} belongs to no declared branch")
     return not why, why
 
 
@@ -162,8 +169,13 @@ def _shared_sources(r: ShapeRecord, m: ExecutionMerge) -> List[Tuple[UUID, UUID]
     for i in m.branches:
         o = r.outcome_of(i.branch_id)
         if o is not None and o.state in (OutcomeState.USED, OutcomeState.DISCARDED):
-            needs[i.branch_id] = {d.node_id for s in branch_steps(r, i.branch_id) if s in r.steps
-                                  for d in r.steps[s].depends_on or () if d.kind is DependencyKind.DATA}
+            found, todo = set(), list(branch_steps(r, i.branch_id))
+            while todo:                                     # through every step a source itself depends on
+                s = r.steps.get(todo.pop())
+                new = {d.node_id for d in (s.depends_on or () if s else ()) if d.kind is DependencyKind.DATA} - found
+                found |= new
+                todo += new
+            needs[i.branch_id] = found
     return [(a, b) for a, b in combinations(needs, 2) if needs[a] & needs[b]]
 
 
@@ -180,6 +192,8 @@ def _outcome_findings(r: ShapeRecord, b: ExecutionBranch) -> List[Finding]:
     if any(w not in r.workflows for w in _workflows_of(r, b)):
         return out + [Finding("WORKFLOW_NOT_FOUND", b.node_id)]
     for o in made:
+        if o.hitl_event_id is not None and r.concluded_gates is not None and o.hitl_event_id not in r.concluded_gates:
+            out.append(Finding("GATE_NOT_CONCLUDED", o.node_id, str(o.hitl_event_id)))
         wrong = {OutcomeState.USED: not any(s.output_state for s in steps),
                  OutcomeState.FAILED: all(s.status is ExecutionStatus.COMPLETED for s in steps),
                  OutcomeState.NOT_RUN: bool(steps)}

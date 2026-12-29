@@ -22,19 +22,19 @@ A ledger entry is evidence about an attempt to write. These vectors test that it
 **WL-001** — Entry Consistency
 - **Class:** REQUIRED
 - **Spec Reference:** §12.5
-- **Expected Output:** `completed_at` is set only with `COMPLETE`. `concluded_at` is set with `COMPLETE` and `NOT_PERFORMED` and with nothing else. `FAILED` and `NOT_PERFORMED` have a `reason`, which is a documented code. `subject_id` is NULL only for a namespaced extension.
+- **Expected Output:** `completed_at` is set with `COMPLETE` and with nothing else. `concluded_at` is set with `COMPLETE` and `NOT_PERFORMED` and with nothing else. `FAILED` and `NOT_PERFORMED` have a `reason`, which is a documented code. `subject_id` is NULL only for a namespaced extension. `group_id` and `group_size` are set together.
 - **Failure Condition:** An entry that breaks one of these is written; an exception message, a person's name or content is stored in an entry.
 
 **WL-002** — Hashes Are the Ones the Register Names
 - **Class:** REQUIRED
 - **Spec Reference:** §12.6
-- **Expected Output:** For each operation, `pre_state_hash` and `post_state_hash` hold the hash the §12.6 table names, computed before the first store write, or NULL where it says NULL.
-- **Failure Condition:** An identifier or any other value stored in either field; a NULL where the table names a hash.
+- **Expected Output:** For each operation, `pre_state_hash` and `post_state_hash` hold the hash the §12.6 table names, computed before the first store write, or NULL where it says NULL. Stop the writer after the intent: the hash is already there. Where the hash covers `sequence_index`, the index is the next one at that moment, and the store refuses the write if it no longer is. A fork of three alternatives writes three entries with one `group_id` and a `group_size` of 3.
+- **Failure Condition:** A hash filled in after the write; an identifier or any other value stored in either field; a NULL where the table names a hash.
 
 **WL-003** — Recovery Candidates
 - **Class:** REQUIRED
 - **Spec Reference:** §12.7 rules 4, 6 and 7
-- **Expected Output:** A Tier 1 `PENDING` entry older than `W` is a candidate, as is a `FAILED` one not marked unresolved, and a `REPLAYING` one whose `recovery_started_at` is older than `W`. Nothing else is: not an entry inside `W`, a concluded entry, a running recovery, an entry marked unresolved, or a Tier 2 entry.
+- **Expected Output:** A Tier 1 `PENDING` entry older than `W` is a candidate, as is a `FAILED` one older than `W` and not marked unresolved, and a `REPLAYING` one whose `recovery_started_at` is older than `W`. Nothing else is: not an entry inside `W`, a concluded entry, a running recovery, an entry marked unresolved, or a Tier 2 entry.
 - **Failure Condition:** Any other selection.
 
 **WL-004** — One Winner
@@ -48,7 +48,7 @@ A ledger entry is evidence about an attempt to write. These vectors test that it
 - **Class:** REQUIRED
 - **Spec Reference:** §12.7 rule 9
 - **Expected Output:** A writer makes no store write once `W` has passed since `initiated_at`, and a recovery none once `W` has passed since its own `recovery_started_at`.
-- **Failure Condition:** A write lands after a recovery was allowed to start.
+- **Failure Condition:** A write lands after a recovery was allowed to start, or the conformance claim does not state a request timeout and clock allowance that together are shorter than `W`.
 
 **WL-006** — What Recovery Does
 - **Class:** REQUIRED
@@ -62,19 +62,19 @@ A ledger entry is evidence about an attempt to write. These vectors test that it
   | Absent, the exact record can be reproduced | Write it through the normal checks; refused by a check is `NOT_PERFORMED` |
   | Absent, it cannot | `NOT_PERFORMED` |
 
-- **Failure Condition:** A different record overwritten or replayed; a record with another hash written in its place.
+- **Failure Condition:** Content left behind by a write concluded as `NOT_PERFORMED`; a record replayed after its subject was erased; a different record overwritten or replayed; a record with another hash written in its place.
 
 **WL-007** — Where There Is No Hash
 - **Class:** REQUIRED
 - **Spec Reference:** §12.7
-- **Inputs:** `EPISODE_CLOSE` on an Episode still `ACTIVE`; a consultation with its node and two of three exchanges.
-- **Expected Output:** The close did not land. The consultation landed in part: the entry stays `FAILED` with a `reason` that says so, and is not replayed whole.
+- **Inputs:** `EPISODE_CLOSE` on an Episode still `ACTIVE`; two stalled `EPISODE_CLOSE` entries on an Episode that is `CLOSED`; a consultation with its node and two of three exchanges.
+- **Expected Output:** The first close did not land. Of the two, the one whose `intent_id` the Episode stores is `COMPLETE` and the other `NOT_PERFORMED`. The consultation landed in part: the entry stays `FAILED` with a `reason` that says so, and is not replayed whole. Appending exactly the missing exchange and then concluding `COMPLETE` conforms.
 - **Failure Condition:** The Episode's existence taken as proof that it was closed; a part-written consultation concluded either way or written again from the start.
 
 **WL-008** — What an Entry Shows
 - **Class:** REQUIRED for a verifier that reads the ledger
 - **Spec Reference:** §12.4.2, §12.8, §12.9
-- **Expected Output:** the §12.4.2 conclusion table. A missing entry inside a gap, or from before the implementation conformed, shows nothing. An unknown status reads as "outcome unknown".
+- **Expected Output:** the §12.4.2 conclusion table. A missing entry inside a gap, or from before the implementation conformed, shows nothing. An unknown status reads as "outcome unknown". A record present under the hash of a `NOT_PERFORMED` entry, with no other entry to account for it, is a violation.
 - **Failure Condition:** "It did not happen" concluded for a time a gap record covers; an entry without `schema_version` compared with a protocol hash.
 
 **WL-009** — A Lost Coordinator Leaves a Gap

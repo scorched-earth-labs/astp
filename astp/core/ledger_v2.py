@@ -44,6 +44,8 @@ class LedgerEntry(BaseModel):
     concluded_at: Optional[datetime] = None
     recovery_started_at: Optional[datetime] = None
     reason: Optional[str] = None
+    group_id: Optional[str] = None              # shared by the entries of one operation that writes several records
+    group_size: Optional[int] = None            # how many there are
 
     @model_validator(mode="after")
     def _consistent(self):
@@ -57,6 +59,8 @@ class LedgerEntry(BaseModel):
             raise ValueError(f"{self.status} needs a reason code")
         if self.status == "REPLAYING" and self.recovery_started_at is None:
             raise ValueError("REPLAYING needs recovery_started_at")
+        if (self.group_id is None) != (self.group_size is None) or (self.group_size is not None and self.group_size < 1):
+            raise ValueError("group_id and group_size are set together")
         return self
 
 
@@ -134,9 +138,19 @@ STATUS_PRODUCED = {"EPISODE_CLOSE": frozenset({"CLOSED", "CLOSING_PENDING_SEAL",
                    "EPISODE_ARCHIVE": frozenset({"ARCHIVED"})}
 
 
-def episode_status_landed(operation: str, status: Optional[str]) -> Optional[bool]:
-    """The Episode always exists, so finding it shows nothing. Its status does."""
-    return None if status is None else status in STATUS_PRODUCED[operation]
+def episode_status_landed(operation: str, status: Optional[str], *, intent_id: Optional[UUID] = None,
+                          recorded_intent: Optional[UUID] = None) -> Optional[bool]:
+    """The Episode always exists, so finding it shows nothing. Its status does,
+    and the ``intent_id`` stored with the change says which attempt made it."""
+    if status is None:
+        return None
+    return status in STATUS_PRODUCED[operation] and recorded_intent in (None, intent_id)
+
+
+def missing_from_group(entries: Iterable[LedgerEntry], group_id: str) -> Optional[int]:
+    """How many records of one operation never landed. None if no entry is in the group."""
+    group = [e for e in entries if e.group_id == group_id]
+    return max(e.group_size for e in group) - len({e.subject_id for e in group if e.status == "COMPLETE"}) if group else None
 
 
 def consultation_landed(*, node_found: bool, exchanges_expected: int, exchanges_found: int, participation_found: bool) -> Optional[bool]:

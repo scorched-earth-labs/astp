@@ -20,8 +20,11 @@ from uuid import UUID
 from astp.adapters.base_v8 import (
     CODICIL_STATES, SEGMENT_STATES, CodicilRow, Erasable, ErasureJob, OlderCodicil, RecordStoreV8, SegmentRow, Vault)
 from astp.adapters.memory import InMemoryStore
+from astp.core.branching import BranchPointNode, BranchTerminusNode, DepartureForkPointNode, ForkPointNode, MergePointNode
 from astp.core.context_v1 import ContextEntryNode, context_entry_hash
 from astp.core.ledger_v2 import LedgerEntry, may_change_status
+from astp.core.seal_version import SealVersion
+from astp.core.structural_members import structural_member_hash
 
 
 class InMemoryVault(Vault):
@@ -49,10 +52,25 @@ class InMemoryRecordStoreV8(RecordStoreV8):
         self._erasable: Dict[Tuple[str, str], Erasable] = {}
         self._jobs: Dict[UUID, ErasureJob] = {}
         self._ledger: Dict[UUID, LedgerEntry] = {}
+        self._versions: Dict[UUID, SealVersion] = {}
+        self.uncommittable: Dict[UUID, List[str]] = {}
         self.audit: List[dict] = []
 
     def episode(self, episode_id):
         return self.episodes[episode_id]
+
+    def seal_version(self, episode_id):
+        return self._versions.get(episode_id)
+
+    def fix_seal_version(self, episode_id, value):
+        return self._versions.setdefault(episode_id, value)
+
+    def uncommittable_nodes(self, episode_id):
+        return list(self.uncommittable.get(episode_id, []))
+
+    def load_older_segment(self, row):
+        """Put in a Segment as an earlier version left it. Not a write under 8.0.0."""
+        self._segments.setdefault(row.episode_id, []).append(row)
 
     def segment_rows(self, episode_id):
         return sorted(self._segments.get(episode_id, []), key=lambda s: s.sequence_index)
@@ -62,7 +80,8 @@ class InMemoryRecordStoreV8(RecordStoreV8):
         if row in rows:
             return True
         current = self._salts.get((row.episode_id, row.authored_by)) if row.authored_by else None
-        if (self.episodes[row.episode_id][0] not in SEGMENT_STATES or any(s.node_id == row.node_id for s in rows)
+        if (self.episodes[row.episode_id][0] not in SEGMENT_STATES or row.author_commitment is None
+                or self._versions.get(row.episode_id, SealVersion()).version != 4 or any(s.node_id == row.node_id for s in rows)
                 or row.sequence_index != max((s.sequence_index for s in rows), default=-1) + 1
                 or (row.author_salt_id is not None and row.author_salt_id != current)):
             return False
@@ -212,10 +231,30 @@ class InMemoryStoreV8(InMemoryStore, RecordStoreV8):
     def add_segment(self, row):
         if not self._with_episode(row.episode_id).add_segment(row):
             return False
+        self._index_segment(row)
+        return True
+
+    def load_older_segment(self, row):
+        self.record.load_older_segment(row)
+        self._index_segment(row)
+
+    def uncommittable_nodes(self, episode_id):
+        out = self.record.uncommittable_nodes(episode_id)
+        for kind, nodes in ((BranchPointNode, self.branch_points), (BranchTerminusNode, self.branch_termini), (ForkPointNode, self.fork_points),
+                            (DepartureForkPointNode, self.departure_fork_points), (MergePointNode, self.merge_points)):
+            for key, stored in nodes.items():
+                if str(episode_id) not in (str(stored.get(f)) for f in ("episode_id", "origin_episode_id", "target_episode_id")):
+                    continue
+                try:
+                    structural_member_hash(kind(**stored))
+                except (ValueError, TypeError):
+                    out.append(key)
+        return out
+
+    def _index_segment(self, row):
         self.segments[str(row.node_id)] = {
             "segment_id": str(row.node_id), "episode_id": str(row.episode_id), "sequence_index": row.sequence_index,
             "content_hash": row.content_hash, "schema_version": row.schema_version}
-        return True
 
     def assign_authors(self, episode_id, values, salts, audit):
         return self._with_episode(episode_id).assign_authors(episode_id, values, salts, audit)
@@ -249,6 +288,8 @@ class InMemoryStoreV8(InMemoryStore, RecordStoreV8):
             self.context_entries[str(job.tombstone.entry_id)].update(content_ref=None, salt_ref=None, erasure_state="tombstoned")
 
     segment_rows = _delegate("segment_rows")
+    seal_version = _delegate("seal_version")
+    fix_seal_version = _delegate("fix_seal_version")
     author_salt = _delegate("author_salt")
     set_author_salt = _delegate("set_author_salt")
     is_assigned = _delegate("is_assigned")

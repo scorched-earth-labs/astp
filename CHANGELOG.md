@@ -32,6 +32,7 @@ All notable changes to ASTP (the AI State Tree Protocol). Version numbering foll
 ### Reference package (`astp` 4.0.0.dev0)
 - The 8.0.0 constructions and operations are implemented beside the released ones.
 - **The adapter decides which records are written.** A store that also implements `RecordStoreV8` gets 8.0.0 records from the branch, merge and context operations; any other store gets what it got before.
+- `astp.core.seal_version` decides which version an Episode seals under, fixes it at the first write and rechecks it for a verifier.
 - `proof_of_record` and `reproduce_episode_root` cover `spine_algorithm_version` 4. The exported document names no author.
 - **Changed defaults.** `KEY_DERIVATION_VERSION_CURRENT` is 3. `derive_workspace_key`, `derive_node_key` and `derive_seal_key` still make version 2 keys unless told otherwise, so an upgrade changes no existing key. `NodeKeyRecord.derivation_version` has no default. A new `SegmentPayload` leaves its author out of `content_hash`; pass `content_hash_form=None` to recompute an older one.
 - `cryptography` 48 or later is required, for ML-DSA. SLH-DSA is not implemented.

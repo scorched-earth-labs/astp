@@ -33,7 +33,8 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 - **Spec Reference:** §4.10.1, §4.10.2
 - **Description:** The plain and salted author commitments and the salt identifier, over the `authored_by` and `salt_hex` values in the vector file.
 - **Expected Output:** the table in §1.
-- **Failure Condition:** Any other value; a salt that is not 32 bytes accepted; one author given two salts in one Episode while neither is erased; one salt used for two authors, two Episodes or a component.
+- **Note:** An agent with older Segments in an Episode stays salted there, so one author never has both forms in one Episode (§5.2.3).
+- **Failure Condition:** Any other value; `author_kind` committed in place of `authored_by`; a salt that is not 32 bytes accepted; one author given two salts in one Episode while neither is erased; one salt used for two authors, two Episodes or a component.
 
 **AR-002** — A Person Is Never Committed Plain
 - **Class:** REQUIRED
@@ -56,7 +57,7 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 - **Failure Condition:** Any other value; a hash that depends on the order in which components were supplied; an `agent` descriptor without all six core types, a duplicate type, or a `human` or `system` descriptor with a component accepted; `captured` accepted with no commitment; a commitment accepted on an `absent` or `declared_incomplete` component.
 
 **AR-004** — Execution Evidence
-- **Class:** REQUIRED for implementations that record evidence
+- **Class:** REQUIRED for implementations that record evidence. Any other writes a NULL `evidence_hash`, and as a verifier reports another writer's evidence as presented, not verified.
 - **Spec Reference:** §4.10.5
 - **Expected Output:** `evidence_hash` `7cbc89e1e75d56f119b124567c91ff8956d59830d6e26510a7d2519f7373fac4` for the entry in the vector file.
 - **Failure Condition:** Any other value; an empty list hashed; a type with no namespace accepted; evidence reported as "verified", or raising a component's `strength`.
@@ -72,7 +73,7 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 - **Class:** REQUIRED for implementations that write or read statements
 - **Spec Reference:** §4.10.6
 - **Expected Output:** `content_hash` `e7fb4ab206653bda85e2c7bd58ecb3f7c505fb646a497968a22912ff40a41bbb` for the statement in the vector file.
-- **Failure Condition:** Any other value; a statement accepted whose range is reversed, leaves the Episode or follows the statement; a statement that changes how an existing descriptor is read.
+- **Failure Condition:** Any other value; a statement accepted whose range is reversed, leaves the Episode or, for a statement carried by a Segment, does not come before it; a statement that changes how an existing descriptor is read.
 
 **AR-007** — Content Does Not Name Its Author
 - **Class:** REQUIRED
@@ -97,7 +98,7 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 - **Spec Reference:** §5.2.3
 - **Description:** On an Episode's first write under 8.0.0, every older Segment gets a salted author commitment, one salt for each author, in one operation.
 - **Verification Protocol:** Assign twice and from two writers at once. Assign an Episode in which one Segment has no stored author. Assign a sealed Episode.
-- **Expected Output:** One assignment succeeds and its values stand. Each node keeps its own `hash_version` and `leaf_hash`. The missing author fails the whole assignment and is reported. The sealed Episode is refused.
+- **Expected Output:** One assignment succeeds and its values stand. Each node keeps its own `hash_version` and `leaf_hash`; the version 3 leaf is the seal's. The missing author fails the whole assignment, puts the Episode on version 3 and is reported. The write that triggered it proceeds unless it is a Segment (SV-004). The sealed Episode is refused.
 - **Failure Condition:** A partial assignment; a second set of values; a leaf computed before the values are stored; an `AUTHOR_COMMITMENT_ASSIGNED` record that names a person.
 
 **SV-003** — Seal Version 4
@@ -118,14 +119,30 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 **SV-004** — Which Version an Episode Seals Under
 - **Class:** REQUIRED
 - **Spec Reference:** §5.8.2, G-40
-- **Expected Output:** version 4, except in the rows of the §5.8.2 table that name another, and then with the reason reported.
-- **Failure Condition:** An Episode sealed under an earlier version for any other reason; an Episode re-sealed.
+- **Inputs:** `seal_versions.cases` in the vector file, one for each row and one where two rows apply; `seal_versions.checks`, six seals made under 8.0.0.
+- **Verification Protocol:** For each case, make the Episode's first write under 8.0.0, then try to commit a Segment that has an author commitment. Remove the cause and try again.
+- **Expected Output:** Each case gives its `seal_version`, `reason` and `subjects`. The Segment is accepted only where `takes_a_new_segment` is true, and removing the cause changes nothing. Each check gives its `report`. A seal under version 1 uses `ordering_version` 2. An open gate in an Episode on version 1 can still be concluded.
+- **Failure Condition:** The row decided at the seal and not at the write; an Episode sealed under an earlier version for any other reason or with none recorded; a Segment written under 8.0.0 with no author commitment accepted, or used as the reason for version 3; an Episode re-sealed.
 
 **SV-005** — Segment Excerpt
 - **Class:** REQUIRED for implementations that export one
 - **Spec Reference:** §9.2
-- **Description:** One Segment's leaf fields, its descriptor and one inclusion proof verify against the Episode's spine root with no other Segment disclosed.
-- **Failure Condition:** The excerpt verifies after any leaf field is changed; it is presented as showing who the author is when neither the identifier nor the salt was disclosed.
+- **Description:** One Segment's leaf fields, its descriptor and one inclusion proof give the spine root, and that with the other root fields gives the Episode's known `episode_root_hash`. No other Segment is disclosed.
+- **Failure Condition:** The excerpt verifies after any leaf field is changed; a spine root carried in the excerpt is accepted without checking it against the Episode root; it is presented as showing who the author is when neither the identifier nor the salt was disclosed.
+
+**SV-006** — Structure Written Under 8.0.0
+- **Class:** REQUIRED for implementations that write branches or gates
+- **Spec Reference:** §4.6, §5.7.1
+- **Description:** The Episode of SV-003 with two more members: a BranchPoint whose snapshot is the version 4 live root through segment 4, and a gate that timed out with no signature.
+- **Expected Output:**
+  ```
+  live spine root (version 4): 685dcbcc1ce3ae82de09906ee2acdd468b69fa2c2f71d76d0910a3ec04207dd5
+  branch point member:         59856194e819d587c2617b158852284e0dbb4e72ade52a029cdbbd419513c6a8
+  gate member (HITL_NODE:v3):  861ce647ae5422b4d35f91f6065f4682fc6e95bf45749f40549b10d329293e1c
+  structural_manifest_hash:    4e5e7d62b5edd40bf8f365365bbc05ce904ae103cd82687e9ce4fac349724825
+  episode_root_hash:           e76abfee9e58cba22a610eacb8ef691dde90cc4019c0ed3e9b23e80899f48e29
+  ```
+- **Failure Condition:** Any other value; a snapshot computed over version 2 leaves and labelled 4; a gate that timed out or was not signed left out of the manifest.
 
 ---
 
@@ -148,11 +165,11 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 - **Class:** REQUIRED
 - **Spec Reference:** §4.11.2, §4.11.3
 - **Inputs:** the chain with one codicil removed from the middle, two exchanged, one altered, a second codicil at sequence 1, and a second adoption record.
-- **Expected Output:** Each fails, and the first failing sequence is reported.
+- **Expected Output:** Each fails, and the first failing sequence is reported. Two codicils at sequence 1 are reported as a fork, and neither is chosen. A `content` that no longer matches its `content_hash` is reported by a check of its own, because `content` is outside the preimage.
 - **Failure Condition:** Any of the five verifies.
 
 **CDL-003** — The End of the Chain
-- **Class:** REQUIRED for implementations that anchor chain heads
+- **Class:** REQUIRED for a verifier. An implementation that does not anchor still never reports a chain as complete.
 - **Spec Reference:** §4.11.4
 - **Inputs:** the chain with its last codicil removed, with and without a receipt for the removed head; a codicil replaced before a newer anchored head; a receipt that matches nothing, on a log that cannot authenticate its submitters.
 - **Expected Output:** With no receipt, the shortened chain verifies and is reported as unanchored after the last match. With one, the receipt that matches no codicil is a failure. The replacement is found. On the unauthenticated log the result is "unexplained receipt", not proof of removal.
@@ -162,7 +179,7 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 - **Class:** REQUIRED
 - **Spec Reference:** §4.11.2, G-1
 - **Description:** An append succeeds in `CLOSED`, `SEALED` and `ARCHIVED` only, and only against the current head. A repeat with the same `codicil_id` and content changes nothing.
-- **Failure Condition:** Two codicils with one sequence number; an append while the Episode is sealing; a writer that cannot read the head and appends anyway.
+- **Failure Condition:** Two codicils with one sequence number; a repeat with the same `codicil_id` and different content accepted; an append while the Episode is sealing; a writer that cannot read the head and appends anyway.
 
 ---
 
@@ -179,14 +196,14 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
   component:                  2cfce08a8248e8f02c5862dfdb35260c593b22c0e5a6ac0e74d1ddcd8fe0dfe7
   segment_content:            0e7ed5bd513bd19415fcbd75c4323c4016368f9846688392d9ebd84f529f9bbf
   ```
-  The `gate_text` form is in [CONFORMANCE-TRUST.md](CONFORMANCE-TRUST.md) HG-003.
+  `author, sealed before 8.0.0` also applies to an Episode on seal version 1 or 3. The `gate_text` form is in [CONFORMANCE-TRUST.md](CONFORMANCE-TRUST.md) HG-003.
 - **Failure Condition:** Any other value; a tombstone whose `erased_by_salt_id` is the salt it says was destroyed; an eraser named in the preimage.
 
 **ER-002** — No Sealed Value Moves
 - **Class:** REQUIRED
 - **Spec Reference:** §4.9.2, §9.3, G-43
 - **Description:** Erase the `human` author of the sealed fixture. Rebuild the seal from stored fields.
-- **Expected Output:** Every leaf hash and every value of SV-003 is unchanged. The author check reads "erased", and G-12's author check reads "not checkable".
+- **Expected Output:** Every leaf hash and every value of SV-003 is unchanged. What was achieved is reported for each Segment, as ER-007 says. G-12's author check reads what the erasure recorded (SS-004).
 - **Failure Condition:** Any hash moves; the erasure is reported as an integrity failure.
 
 **ER-003** — An Interrupted Erasure Is Finished
@@ -194,7 +211,7 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 - **Spec Reference:** §4.9.2 items 1, 3 and 4
 - **Verification Protocol:** Stop the operation after each write in turn, then repeat it with the same identifier. Do so in an open and in a sealed Episode, and with the Episode sealed between the two runs.
 - **Expected Output:** Each time, the repeat finishes: the salt and content are gone, no stored copy remains, and there is exactly one tombstone. Until then the erasure is reported as in progress.
-- **Failure Condition:** A second tombstone; an erasure undone; one reported as done with a step outstanding; a tombstone written while an earlier step is not finished; a store that could not be reached treated as having destroyed its copy.
+- **Failure Condition:** The stored job or a ledger entry still holds the erased name afterwards; a second tombstone; an erasure undone; one reported as done with a step outstanding; a tombstone written while an earlier step is not finished; a store that could not be reached treated as having destroyed its copy.
 
 **ER-004** — Intent First
 - **Class:** REQUIRED
@@ -212,14 +229,14 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 **ER-006** — Carrier
 - **Class:** REQUIRED
 - **Spec Reference:** §4.9.2
-- **Expected Output:** A non-ephemeral `erasure_tombstone` Segment while G-1 allows Segments, a codicil in `CLOSED`, `SEALED` or `ARCHIVED`, and "pending" in between.
-- **Failure Condition:** An ephemeral or branch tombstone counted as a witness; an erasure refused outright because the Episode is sealing.
+- **Expected Output:** A non-ephemeral `erasure_tombstone` Segment while G-1 allows Segments, and a codicil in `CLOSED`, `SEALED` or `ARCHIVED`. In `CLOSING_PENDING_SEAL`, `CRYSTALLIZATION_PENDING` and `SEALING` the erasure is pending. In an open Episode on seal version 1 or 3 it runs at once, and its witness is pending until the Episode closes. The carrier is chosen when the tombstone is appended, because an Episode can go back from `CRYSTALLIZATION_PENDING` to `ACTIVE`.
+- **Failure Condition:** An ephemeral or branch tombstone counted as a witness; an erasure refused outright because of the state or the seal version of its Episode.
 
 **ER-007** — What Was Achieved
 - **Class:** REQUIRED
 - **Spec Reference:** §4.9.2 items 7 and 8, §4.9.6
 - **Expected Output:** A Segment that never had an author salt, or whose `content_hash` may contain its author, is reported as "name removed, hash still open to guessing". The limits of §4.9.6 that apply to the Episode are reported with the erasure.
-- **Failure Condition:** Such a Segment reported as erased.
+- **Failure Condition:** Such a Segment reported as erased; `content_hash_form` taken at its word while the content is still there to recompute the hash from.
 
 **ER-008** — An Unwitnessed Erasure Is Reported
 - **Class:** REQUIRED
@@ -241,7 +258,7 @@ A verifier cannot tell an opaque identifier from a name, so no vector tests this
 | Requirement | Vectors |
 |---|---|
 | §4.10 author and reasoner | AR-001 – AR-007 |
-| §5.2, §5.7, §5.8 leaf and seal | SV-001 – SV-005 |
+| §5.2, §5.7, §5.8 leaf and seal | SV-001 – SV-006 |
 | §4.11 codicil chain | CDL-001 – CDL-004 |
 | §4.9 erasure, G-43 | ER-001 – ER-008; context entries also CM-006 |
 | G-1, codicils and frozen states | CDL-004, ER-006 |
