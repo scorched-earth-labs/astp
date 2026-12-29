@@ -198,6 +198,7 @@ def test_only_post_quantum_witnesses_count():
     assert W.witness_threshold([old, new], "author", 1) == "met"
     assert W.witness_threshold([witness(ED, "b"), new], "author", 2) == "not_met"        # one party under two schemes
     assert W.witness_threshold([witness(PQ, "a"), new], "author", 2) == "not_met"        # one key under two names
+    assert W.witness_threshold([witness(ED, "c"), new], "author", 2) == "not_met"        # two parties, one of them not counted
 
 
 def test_a_seal_does_not_proceed_on_a_witness_it_could_not_check():

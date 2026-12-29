@@ -14,6 +14,7 @@
 """Author assignment and erasure, SPEC 8.0.0 draft: whole, resumable, and cut off at every step."""
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -491,3 +492,16 @@ def test_a_gate_that_is_still_open_is_erased_once_it_concludes():
     assert ask() == E.PENDING and vault.get("text") == b"why" and store.job(JOB) is None
     store._erasable[("gate_text", "77" * 32)] = gate.model_copy(update={"pending": False})
     assert ask() == E.DONE and vault.get("text") is None
+
+
+def test_marks_salts_and_tombstones_that_disagree():
+    store, vault = world()
+    E.assign_older_authors(store, vault, EP, agent_id="writer", session_id="s")
+    rows = store.segment_rows(EP)
+    salts = {s.author_salt_id for s in rows if s.author_salt_id}
+    ask = lambda segments, tombstones=(), left=salts, **kw: set(E.erasure_mismatches(segments, tombstones, existing_salts=left, **kw).values())
+    marked = [rows[0].model_copy(update={"author_erasure_state": "tombstoned"})]
+    names = [SimpleNamespace(target_kind="author", segment_ids=[rows[0].node_id])]
+    assert ask(rows) == set() and ask(marked) == {"unwitnessed erasure"}
+    assert ask(marked, names) == {"incomplete erasure"} and ask(marked, names, ()) == set()
+    assert ask(rows[:1], left=()) == {"unexplained"} and ask(rows[:1], left=(), in_progress=True) == {"erasure in progress"}

@@ -421,8 +421,8 @@ Fixture (from the vector file): two records over the same node (`550e8400-e29b-4
 - **Class:** REQUIRED
 - **Spec Reference:** §16.4.3, G-11
 - **Description:** For a node sealed under 8.0.0, whatever its `root_version`, the WS-008 matching runs over records with a post-quantum scheme.
-- **Inputs:** a threshold of 1 with one valid `ed25519` record; the same with an `ml-dsa-65` record by another witness added; a threshold of 2 with one `witness_id` under both schemes.
-- **Expected Output:** not met; met; not met. The `ed25519` record stays valid under G-12.
+- **Inputs:** a threshold of 1 with one valid `ed25519` record; the same with an `ml-dsa-65` record by another witness added; a threshold of 2 with one `witness_id` under both schemes; a threshold of 2 with A under `ml-dsa-65` and B under `ed25519` only.
+- **Expected Output:** not met; met; not met; not met. The `ed25519` record stays valid under G-12.
 - **Failure Condition:** The `ed25519` record is counted, or is reported as invalid; an earlier seal's threshold is judged again.
 
 **SS-003** — A Seal Does Not Proceed on a Doubt

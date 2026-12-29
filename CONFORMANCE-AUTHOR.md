@@ -241,8 +241,8 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 **ER-008** — An Unwitnessed Erasure Is Reported
 - **Class:** REQUIRED
 - **Spec Reference:** §4.11.4 item 1, G-43
-- **Description:** A Segment or entry marked `tombstoned` that no tombstone names.
-- **Expected Output:** reported as an unwitnessed erasure.
+- **Description:** Three mismatches: a Segment or entry marked `tombstoned` that no tombstone names; a tombstone naming a Segment whose salt still exists; a missing salt with no mark, no tombstone and no ledger entry.
+- **Expected Output:** in turn, an unwitnessed erasure; an incomplete erasure; unexplained, and not erased.
 - **Failure Condition:** It passes silently, or is reported as an integrity failure of the seal.
 
 ---

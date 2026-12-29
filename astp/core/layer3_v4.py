@@ -93,9 +93,9 @@ class MethodKey(_Record):
     salt_id: str
 
 
-def compute_method_key(method: Any, episode_salt: bytes) -> MethodKey:
-    return MethodKey(hash=hash_fields(LAYER3_METHOD_KEY_V1, [(BYTES, _check_salt(episode_salt)), (BYTES, content_bytes(method))]),
-                     salt_id=compute_salt_id_v1(episode_salt))
+def compute_method_key(method: Any, goal_salt: bytes) -> MethodKey:
+    return MethodKey(hash=hash_fields(LAYER3_METHOD_KEY_V1, [(BYTES, _check_salt(goal_salt)), (BYTES, content_bytes(method))]),
+                     salt_id=compute_salt_id_v1(goal_salt))
 
 
 def same_content(a, b) -> Optional[bool]:

@@ -323,3 +323,23 @@ def unwitnessed_erasures(segments: Iterable[SegmentRow], tombstones: Iterable[Er
     """Segments whose author is marked erased with no tombstone that says so."""
     named = {i for t in tombstones if t.target_kind == "author" for i in t.segment_ids}
     return [s.node_id for s in segments if s.author_erasure_state == "tombstoned" and s.node_id not in named]
+
+
+def erasure_mismatches(segments: Iterable[SegmentRow], tombstones: Iterable[ErasureTombstoneV2], *, existing_salts: Iterable[str],
+                       in_progress: bool = False) -> Dict[UUID, str]:
+    """What a verifier reports where the mark, the salt and the tombstone disagree
+    (SPEC §4.11.4). ``in_progress``: the ledger holds an open ``CONTENT_ERASE``."""
+    named = {i for t in tombstones if t.target_kind == "author" for i in t.segment_ids}
+    salts, out = set(existing_salts), {}
+    for s in segments:
+        marked, has_salt = s.author_erasure_state == "tombstoned", s.author_salt_id in salts
+        if s.node_id in named:
+            if s.author_salt_id is not None and has_salt:
+                out[s.node_id] = "incomplete erasure"
+        elif in_progress and (marked or s.author_salt_id is not None and not has_salt):
+            out[s.node_id] = "erasure in progress"
+        elif marked:
+            out[s.node_id] = "unwitnessed erasure"
+        elif s.author_salt_id is not None and not has_salt:
+            out[s.node_id] = "unexplained"
+    return out
