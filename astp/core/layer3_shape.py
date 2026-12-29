@@ -179,8 +179,8 @@ def succeeded_on_retry(r: ShapeRecord) -> List[Tuple[UUID, UUID]]:
 def refuse_out_of_place(r: ShapeRecord, node: Layer3Node) -> None:
     """What a writer refuses because of what is already stored: a second outcome,
     a step or workflow claimed twice, a branch on a merged goal, a second merge
-    that settles nothing, and a second late result for one call. A verifier that
-    finds one in a record reports it."""
+    that settles nothing, a second late result for one call, and a retry of a step
+    on another branch. A verifier that finds one in a record reports it."""
     if isinstance(node, BranchOutcome) and r.outcome_of(node.branch_id) is not None:
         raise Layer3GovernanceError("a branch has one outcome")
     if isinstance(node, ExecutionMerge) and any(m.goal_id == node.goal_id for m in r.merges.values()):
@@ -191,6 +191,9 @@ def refuse_out_of_place(r: ShapeRecord, node: Layer3Node) -> None:
     if isinstance(node, ExecutionNodeV4) and node.late_result_of is not None:
         if any(s.late_result_of == node.late_result_of for s in r.steps.values()):
             raise Layer3GovernanceError("a call has one late result")
+    if isinstance(node, ExecutionNodeV4) and node.retry_of in r.steps:
+        if None not in (_on(r, node), _on(r, r.steps[node.retry_of])) and _on(r, node) != _on(r, r.steps[node.retry_of]):
+            raise Layer3GovernanceError("a retry is on the branch of the step it repeats")
     if isinstance(node, ExecutionBranch):
         if any(m.goal_id == node.goal_id for m in r.merges.values()):
             raise Layer3GovernanceError("the goal already has a merge")

@@ -178,6 +178,10 @@ def test_success_on_retry_needs_the_same_input_and_the_same_branch():
     x, y = b.branch("one"), b.branch("two")
     b.step(y, retry_of=b.step(x, ok=False))                       # another branch is another method
     assert succeeded_on_retry(b.record()) == [] and "RETRY_INVALID" in b.codes()
+    retry = b.nodes.pop()
+    with pytest.raises(Layer3GovernanceError):
+        refuse_out_of_place(b.record(), retry)
+    refuse_out_of_place(b.record(), retry.model_copy(update={"branch_id": x}))
 
 
 def test_a_fallback_added_after_a_failure():

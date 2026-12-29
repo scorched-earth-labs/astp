@@ -670,9 +670,10 @@ Destroying the salt removes the author from the Segments. These places still hol
 In a gate raised before 8.0.0 `rationale` and `context_json` enter their preimages as text, with no content hash in between, so they cannot be erased as content. An implementation MUST report the limits that apply when an erasure is requested. The gate's texts are cleared from the store all the same, and so is its `resolved_by` when that person is erased. Its version 2 hashes can then no longer be computed, so:
 
 - Each cleared field has a `gate_text` tombstone, whose `target_hash` is the version 2 `context_hash` (for `context_json`) or `resolution_hash` (for `rationale` and `resolved_by`). The erasure's start computes that hash from the stored fields. It writes it to `context_hash_v2` or `resolution_hash_v2` on the node, which are outside every hash. The stored `context_hash` and `resolution_hash` are not changed, because a gate raised under 4.x holds 4.x hashes there, and its signatures are over them.
+- Where the phase's version 2 value is already stored, a later erasure on that phase uses it as its `target_hash` and computes nothing. The value is stored in the write that starts the erasure, before any field is cleared.
 - From the start on, a seal or verifier takes that phase's hash from the stored version 2 value. It does so only where such an erasure has started for that gate and hash; every other phase is still computed from its fields. The member hash (§5.7.1) is therefore the same before and after.
 - A verifier reports the member as "not recomputable, text erased". Where no erasure accounts for a missing field, the gate is one that cannot be sealed under version 2 or later (§5.8.2).
-- The erasure waits while the gate is `INVOKED`, as in §4.6.
+- While the gate is `INVOKED` the erasure does not start. The request is accepted and reported as pending, as in §4.6.
 
 `author_salt_id` survives. The name is gone, but which Segments one author wrote in that Episode remains visible.
 
@@ -1918,7 +1919,7 @@ WriteIntentEntry {
   concluded_at:          datetime?   (set with COMPLETE and NOT_PERFORMED)
   recovery_started_at:   datetime?   (set on each move to REPLAYING)
   reason:                string?     (a code; required with FAILED and NOT_PERFORMED)
-  unresolved:            boolean     (true only with FAILED: no recovery will try again; for a CONTENT_ERASE, only where its tombstone's fields are lost)
+  unresolved:            boolean     (true only with FAILED: no recovery will try again; for a CONTENT_ERASE, only where its tombstone's fields are lost or the tombstone in the record does not match)
   group_id:              string?     (shared by the entries of one operation that writes several records)
   group_size:            int?        (how many there are; set with group_id)
 }
@@ -1986,7 +1987,7 @@ Tier 2 operations are never recovered. Their hashes only tie the entry to its re
 | The record is present and does not match | `FAILED`, unresolved. Never overwrite the record, and never replay the entry again; it stays reported. |
 | Absent, and the recovery can reproduce a record with that exact hash | Write it through the operation's normal checks, then `COMPLETE`. If a check refuses it, `NOT_PERFORMED`. |
 | Absent, and it cannot | `NOT_PERFORMED` |
-| **For a `CONTENT_ERASE`,** in place of the two rows above: the tombstone is absent and its fields are stored | Resume the steps of §4.9.2 from those fields. `COMPLETE` when the tombstone is in the record. Where only the carrier has to wait, because of the state of its Episode or gate, the entry goes back to `PENDING`, and a later scan takes it up again. |
+| **For a `CONTENT_ERASE`,** in place of the two rows above: the tombstone is absent and its fields are stored | Resume the steps of §4.9.2 from those fields. `COMPLETE` when the tombstone is in the record. Where only the carrier has to wait, because of the state of its Episode or gate, the entry goes back to `PENDING`, and a later scan takes it up again. It keeps its `recovery_started_at`, so that a superseded recovery still fails the test of rule 8. |
 | For a `CONTENT_ERASE`: absent, and its fields are lost | `FAILED`, unresolved. Recovery looks for the content and salts themselves and reports what it finds, because a NULL `last_completed_store` does not show that nothing was destroyed. |
 
 Where the table in §12.6 gives NULL, the implementation documents the test it uses, and an entry whose result cannot be established stays `FAILED`. Finding `subject_id` is not enough:
@@ -3745,8 +3746,8 @@ ExecutionNode {
 | `evidence_hash` | Evidence about that run (§4.10.5) | None recorded |
 
 1. L3-I5 linked a retry to its original only by a shared `step_name`. `retry_of` states it. The earlier step is in the same workflow and is not `COMPLETED`.
-2. The same method with a different input is a new attempt on the same branch, not a retry. Another method is another branch. So `retry_of` names a step on the same branch, wherever both are on one, and a verifier reports a retry on another branch as invalid. Where the two `input_state` commitments are comparable and differ, it reports "retry with a different input". The node stays valid.
-   `late_result_of` names an `INTERRUPTED` step of the same workflow and branch, and is never set together with `retry_of`. The two steps are one call, and a count of calls counts them once. One step has at most one late result. A late result may be written after its workflow closes, until the Episode freezes; it does not change `unrecorded_calls`, because its call already had a step.
+2. The same method with a different input is a new attempt on the same branch, not a retry. Another method is another branch. So `retry_of` names a step on the same branch, wherever both are on one, and a verifier reports a `retry_of` that names a step on another branch as an invalid reference. Where the two `input_state` commitments are comparable and differ, it reports "retry with a different input". In both cases the node stays valid.
+   `late_result_of` names an `INTERRUPTED` step of the same workflow and branch, and is never set together with `retry_of`. The two steps are one call, and a count of calls counts them once. One step has at most one late result. A late result may be written after its workflow closes, until the Episode freezes; it does not change `unrecorded_calls`, because its call already had a step. It changes neither the outcome of its branch nor a merge.
 3. An empty `depends_on` with `depends_on_complete` true states that the step depended on nothing. Without that flag a missing dependency means "unknown", never "independent".
 4. Dependencies are optional. A goal, its branches, their outcomes and the reasons are what a reader of one trace needs first.
 5. `PRECEDES` keeps its meaning: a scheduling constraint, not a cause.
@@ -4089,7 +4090,7 @@ WorkflowRef { episode_id, workflow_id, content_hash }
 7. `method_key.hash` = `SHA3-256( "LAYER3_METHOD_KEY:v1:" ‖ BYTES(salt) ‖ BYTES(canonical method) )`. The canonical method is the content of `method`, as canonical JSON (§5.1.2) where it is structured, so equal methods give equal keys. It is always salted, with one salt for the whole Episode used for nothing else. The salt keeps equal methods in different Episodes from being linked, and protects a method whose own commitment is salted. Where `method` is plain it hides nothing about that method. Erasing any `method` also destroys that salt. Keys already written still compare, and none can be tested against a guess. A branch declared afterwards uses a new salt. Two limits follow: the keys written under the destroyed salt can no longer be checked against their methods, and a method declared both before and after reads "not comparable", so an erasure can hide a contradiction. `hash` and `salt_id` are both in the preimage, and keys with different `salt_id`s are reported as "not comparable", never as different methods.
 8. **The steps of a branch** are the steps that name it, those in its `covers_steps`, every step of a workflow that serves it or is covered by it, and the steps of every branch of a goal whose `parent_branch_id` names it.
 9. No branch is added to a goal that already has a merge.
-10. **Refused when written, reported when found.** A writer MUST refuse a second outcome for a branch, a step or workflow claimed by a second branch, a branch on a goal that has a merge, a second late result for one step (§5), and a merge on a goal that has one, unless it names in `resolves` an `UNRESOLVED` merge of that goal that no other merge resolves. A verifier that finds one in a record reports it, and the nodes stay valid.
+10. **Refused when written, reported when found.** A writer MUST refuse a second outcome for a branch, a step or workflow claimed by a second branch, a branch on a goal that has a merge, a second late result for one step (§5), a `retry_of` that names a step on another branch, and a merge on a goal that has one, unless it names in `resolves` an `UNRESOLVED` merge of that goal that no other merge resolves. A verifier that finds one in a record reports it, and the nodes stay valid.
 
 #### §16 Outcome and Merge
 

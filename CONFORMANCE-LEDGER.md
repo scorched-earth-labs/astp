@@ -62,7 +62,7 @@ A ledger entry is evidence about an attempt to write. These vectors test that it
   | Record present, hash different | `FAILED`, unresolved; the record is not touched |
   | Absent, the exact record can be reproduced | Write it through the normal checks; refused by a check is `NOT_PERFORMED` |
   | Absent, it cannot | `NOT_PERFORMED` |
-  | A `CONTENT_ERASE` whose tombstone is absent and whose fields are stored | Resume the erasure (§4.9.2). `COMPLETE` once the tombstone is in the record; back to `PENDING` while its carrier must wait |
+  | A `CONTENT_ERASE` whose tombstone is absent and whose fields are stored | Resume the erasure (§4.9.2). `COMPLETE` once the tombstone is in the record; back to `PENDING`, with its `recovery_started_at`, while its carrier must wait |
   | A `CONTENT_ERASE` whose fields are lost | `FAILED`, unresolved |
 
   A seal whose stored `intent_id` is another entry's is `NOT_PERFORMED`.
