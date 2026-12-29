@@ -18,7 +18,7 @@ All notable changes to ASTP (the AI State Tree Protocol). Version numbering foll
 
 ### Changed
 - **§4.9 Erasure** is one resumable operation for context entries, authors, components, Segment content and gate text, witnessed by `ERASURE_TOMBSTONE:v2:` and ledgered as `CONTENT_ERASE`. In an Episode that still takes Segments, a Segment carries the tombstone.
-- **§4.6 Human gates** raised under 8.0.0 hold signature lists, which the Episode root commits, and erasable context and rationale.
+- **§4.6 Human gates** raised under 8.0.0 hold signature lists, which the Episode root commits, and erasable context and rationale. A gate raised earlier can still be sealed after an erasure clears one of its fields (§4.9.6).
 - **§5.7:** the exclusion set is over leaf hashes (`EXCLUSION:v3:`). Spine-state fields carry a version label (§5.7.1).
 - **G-1, G-11, G-12, G-17, G-41, G-42, G-43** are amended to match. For a node sealed under 8.0.0, G-11 counts only witnesses that sign with a post-quantum scheme, and one exception is defined: a first seal that is short only because its author was erased proceeds, and says so.
 - **§12.1 invariant 3:** an intent to write is kept; provisional content still never becomes a record.

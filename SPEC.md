@@ -348,6 +348,10 @@ HITLEventNode {
   invocation_signatures:  SignatureEntry[]
   resolution_signatures:  SignatureEntry[]
 
+  // A gate raised before 8.0.0, written once by an erasure (§4.9.6); outside every hash
+  context_hash_v2:        HASH?
+  resolution_hash_v2:     HASH?
+
   // Outside every hash; cleared by erasure (§4.9)
   context_json:           string?
   context_salt:           bytes?
@@ -398,7 +402,7 @@ Rules for the text:
 - `resolution_hash = SHA3-256("HITL_RESOLUTION:v2:" ‖ UUID(hitl_event_id) ‖ STRING(decision) ‖ STRING(resolved_by) ‖ TIMESTAMP(resolved_at) ‖ STRING|NULL(rationale))`
 - `node_hash = SHA3-256("HITL_NODE:v2:" ‖ HASH(context_hash) ‖ HASH(resolution_hash))`
 
-`node_hash` so computed is the structural-manifest member hash of a concluded event (§5.7.1). A version 2 seal computes it from the event's **stored fields** at seal time; it does not read a stored hash value, and an event stored without the fields the construction needs (its `context_json`, for one) cannot be sealed under version 2 (§15).
+`node_hash` so computed is the structural-manifest member hash of a concluded event (§5.7.1). A version 2 seal computes it from the event's **stored fields** at seal time; it does not read a stored hash value, and an event stored without the fields the construction needs (its `context_json`, for one) cannot be sealed under version 2 (§15). The exception is a field cleared by an erasure under 8.0.0: that phase uses the hash the erasure stored (§4.9.6).
 
 **4.x constructions (retained).** Events written under 4.x carry `context_hash = SHA3-256("HITL_CTX:" || request_id || episode_id || gate_type || agent || invoked_at || context_json)`, `resolution_hash = SHA3-256("HITL_RES:" || event_id || decision || resolved_by || resolved_at || rationale)` and `node_hash = SHA3-256("NODE:" || context_hash || resolution_hash)`, `||` being the 4.x text concatenation. They are retained as the definitions of those stored values and are never reused (§5.1.3); `NODE:` was shared with the 4.x Merkle interior node and the version 1 Episode root, a reuse 5.0.0 removed. No 4.x seal commits to any of them (§5.6, retained form).
 
@@ -585,11 +589,11 @@ One operation covers every kind of erasure: a context entry, an author, a reason
 
 **Running it.** An erasure is reported as done only when all of its steps are done. If it is interrupted, it is completed, never undone; storing the tombstone's fields first is what makes that possible. The steps are given here for an author, whose name is nulled in every stored copy on that author's Segments and codicils and whose Segments are marked in `author_erasure_state`:
 
-1. **Start.** One write stores the tombstone's fields, declares the ledger intent `CONTENT_ERASE` (§12.6), retires the author's salt, and clears the stored copies. From then on nothing listed is served. Any record that still names the retired salt, a Segment or a codicil, is refused in the write that would commit it, so the tombstone's list is final. Content already stored for a refused record MUST be destroyed. If the author wrote anything between the list being made and the start, under any salt, the start fails and is tried again. After one failed start the implementation holds that author's writes until the erasure has started. The same write sets `author_check` (§16.4.3) on each existing witness record on a node by that author, because nobody can make that comparison afterwards. A record marked `self` names the author, so it is cleared like any other copy of the name: `witness_id`, `public_key`, `public_key_fingerprint` and `signature` become NULL and the commitment stays. It then no longer recomputes, which is right for a record that was never valid.
+1. **Start.** One indivisible write to the authoritative structural store, which declares the intent directly there, stores the tombstone's fields and the ledger entry `CONTENT_ERASE` (§12.6), retires the author's salt, and clears the stored copies. From then on nothing listed is served. Any record that still names the retired salt, a Segment or a codicil, is refused in the write that would commit it, so the tombstone's list is final. Content already stored for a refused record MUST be destroyed. If the author wrote anything between the list being made and the start, under any salt, the start fails and is tried again. After one failed start the implementation holds that author's writes until the erasure has started. The same write sets `author_check` (§16.4.3) on each existing witness record on a node by that author, because nobody can make that comparison afterwards. A record marked `self` names the author, so it is cleared like any other copy of the name: `witness_id`, `public_key`, `public_key_fingerprint` and `signature` become NULL and the commitment stays. It then no longer recomputes, which is right for a record that was never valid.
 2. **Eraser.** If the eraser is the erased author, their new salt is drawn before the start and takes force with it.
 3. **Order.** Salts are destroyed first, then content, then any copy left in other stores, then the tombstone is appended. The run is ordered and is always finished; it is not one atomic write. Each step may be repeated. A store that cannot be reached has not destroyed anything. **A tombstone means that every earlier step is finished.**
 4. **Resuming.** Once started, an erasure only goes forward. The tombstone's identifier is also its carrier's. A repeat looks for that carrier among Segments and codicils alike, whatever state the Episode is now in, and never writes a second. The carrier's kind follows the Episode's state at the time of the append.
-5. **Seals.** A seal may start in mid-erasure, and an erasure during a seal. The seal reads commitments only, so nothing it commits depends on how far the erasure has gone. The tombstone then waits and goes in a codicil. Until it is there, a verifier reports the open `CONTENT_ERASE` entry as an erasure in progress.
+5. **Seals.** A seal may start in mid-erasure, and an erasure during a seal. The seal reads commitments only, so nothing it commits depends on how far the erasure has gone. The tombstone then waits and goes in a codicil. Until it is there the `CONTENT_ERASE` entry stays `PENDING`, however long that takes, and a verifier reports an erasure in progress.
 6. **Names.** Whatever is kept to resume the operation, and every ledger entry it makes, MUST NOT hold the erased name after it is done.
 7. **What was achieved.** This is reported for each Segment. One that never had an author salt, or whose `content_hash` may contain its author, is reported as "name removed, hash still open to guessing", never as erased.
 8. **Codicils before 8.0.0.** Their `author` is cleared. No hash covers it: they have no chain, and an adoption record (§4.11.3) lists only identifiers, content hashes and times. Their content stays on the node and is outside the operation.
@@ -618,7 +622,7 @@ tombstone_hash = SHA3-256( "ERASURE_TOMBSTONE:v2:"
 | `author` | NULL | The destroyed salt's `salt_id` | Every Segment by that author, ascending |
 | `component` | NULL | The destroyed salt's `salt_id` | Empty |
 | `segment_content` | NULL | The Segment's `content_hash` | That one Segment |
-| `gate_text` | The `hitl_event_id` | The erased text's commitment | Empty |
+| `gate_text` | The `hitl_event_id` | The erased text's commitment. For a gate raised before 8.0.0, which has none, the version 2 hash of the phase the cleared field belongs to (§4.9.6). | Empty |
 
 - **Seal version 3 or lower.** This covers every Episode sealed before 8.0.0, and one that is on version 1 or 3 under §5.8.2. Its Segments have no author salt. The erasure nulls `authored_by`, lists them in `segment_ids`, and `target_hash` is NULL. If the author also wrote codicils in the chain there, those have a salt, and `target_hash` is its `salt_id`.
 - **Who erased.** The eraser is named by a commitment, so the tombstone does not name a person in a hash. It uses that person's one salt in the Episode. If that is the salt being destroyed, a new one is drawn first, so the record does not reveal that the eraser is the erased author. The Segment or codicil that carries the tombstone is then written under the new salt, and is outside the erasure.
@@ -663,7 +667,12 @@ Destroying the salt removes the author from the Segments. These places still hol
 | Layer 3 nodes and their audit events (§21) | `declared_by`, `agent_id`, `invoked_by`, where one identifies a person | No |
 | Context entry tombstone written before 8.0.0 (§4.9.3) | `erased_by` | No |
 
-In a gate raised before 8.0.0 `rationale` and `context_json` enter their preimages as text, with no content hash in between, so they cannot be erased as content. An implementation MUST report the limits that apply when an erasure is requested. The gate's texts are cleared from the store all the same.
+In a gate raised before 8.0.0 `rationale` and `context_json` enter their preimages as text, with no content hash in between, so they cannot be erased as content. An implementation MUST report the limits that apply when an erasure is requested. The gate's texts are cleared from the store all the same, and so is its `resolved_by` when that person is erased. Its version 2 hashes can then no longer be computed, so:
+
+- Each cleared field has a `gate_text` tombstone, whose `target_hash` is the version 2 `context_hash` (for `context_json`) or `resolution_hash` (for `rationale` and `resolved_by`). The erasure's start computes that hash from the stored fields. It writes it to `context_hash_v2` or `resolution_hash_v2` on the node, which are outside every hash. The stored `context_hash` and `resolution_hash` are not changed, because a gate raised under 4.x holds 4.x hashes there, and its signatures are over them.
+- From the start on, a seal or verifier takes that phase's hash from the stored version 2 value. It does so only where such an erasure has started for that gate and hash; every other phase is still computed from its fields. The member hash (§5.7.1) is therefore the same before and after.
+- A verifier reports the member as "not recomputable, text erased". Where no erasure accounts for a missing field, the gate is one that cannot be sealed under version 2 or later (§5.8.2).
+- The erasure waits while the gate is `INVOKED`, as in §4.6.
 
 `author_salt_id` survives. The name is gone, but which Segments one author wrote in that Episode remains visible.
 
@@ -1180,7 +1189,7 @@ Members, each under its own prefix (so the set needs no per-member type tag):
 | ForkReturn | `FORK_RETURN:v2:` | UUID `fork_return_id`, UUID `fork_id`, UUID `fork_episode_id`, UUID `origin_episode_id`, STRING `return_type`, HASH `fork_final_spine_tip_hash`, TIMESTAMP `created_at`, HASH\|NULL `parent_hash` |
 | MergePoint | `MERGE_POINT:v2:` | UUID `merge_point_id`, UUID `merge_id`, UUID `source_episode_id`, UUID `target_episode_id`, HASH `source_merkle_root`, HASH `target_merkle_root_pre`, HASH `target_merkle_root_post`, UUID\|NULL `common_ancestor_id`, STRING `merge_type`, TIMESTAMP `created_at`, HASH\|NULL `parent_hash` |
 | HITL event raised under 8.0.0, in a terminal state | `HITL_NODE:v3:` | HASH `context_hash`, HASH `resolution_hash`, and the two lists of signature entries, all as §4.6 defines them. Computed from stored fields and text commitments; the texts are not needed. |
-| HITL event raised before 8.0.0, in a terminal state — `RESOLVED`, `TIMED_OUT` or `ESCALATED` | `HITL_NODE:v2:` | HASH `context_hash`, HASH `resolution_hash` — where `context_hash` = `HITL_CONTEXT:v2:` over STRING `hitl_request_id`, UUID `episode_id`, STRING `gate_type`, STRING `requesting_agent`, TIMESTAMP `invoked_at`, STRING `context_json`; and `resolution_hash` = `HITL_RESOLUTION:v2:` over UUID `hitl_event_id`, STRING `decision`, STRING `resolved_by`, TIMESTAMP `resolved_at`, STRING\|NULL `rationale` |
+| HITL event raised before 8.0.0, in a terminal state — `RESOLVED`, `TIMED_OUT` or `ESCALATED` | `HITL_NODE:v2:` | HASH `context_hash`, HASH `resolution_hash` — where `context_hash` = `HITL_CONTEXT:v2:` over STRING `hitl_request_id`, UUID `episode_id`, STRING `gate_type`, STRING `requesting_agent`, TIMESTAMP `invoked_at`, STRING `context_json`; and `resolution_hash` = `HITL_RESOLUTION:v2:` over UUID `hitl_event_id`, STRING `decision`, STRING `resolved_by`, TIMESTAMP `resolved_at`, STRING\|NULL `rationale`. Where an erasure under 8.0.0 cleared a field of a phase, that phase's stored version 2 hash is used (§4.9.6). |
 
 Relative to the 4.x node hashes the lists add `spine_merkle_snapshot` and `merge_type` and drop `initiated_by`, `initiator`, `returned_by` and `synthesis_summary`; the remaining fields keep their 4.x order. `parent_hash` is NULL at the head of a chain (4.x used the text `GENESIS`). A HITL event still `INVOKED` is not a member. `ESCALATED` is terminal: escalation concludes *this* gate — its resolution is the escalation decision — and any further deliberation happens at a distinct gate raised with the higher authority; `ESCALATED` and `RESOLVED` MUST remain distinguishable (§4.6). Removing any member changes `structural_manifest_hash` and therefore the Episode root. This is the anchoring path for human decisions: a concluded HITL event is not a spine leaf, and it is committed.
 
@@ -1309,7 +1318,7 @@ annotation, never a re-seal (a re-seal would itself be a post-closure mutation).
 | Unsealed | 4. Leaves of older Segments are computed as §5.2.3 says. |
 | Unsealed, with a Segment written before 8.0.0 that has no stored author | 3 |
 | Unsealed, created before 8.0.0, with an identifier that is not a UUID | 1 (G-40) |
-| Unsealed, holding a structural node written before 8.0.0 that cannot be a manifest member: a spine-state field that is not a hash (§5.7.1), or a gate, concluded or not, stored without the fields its hash needs (§4.6) | 1 |
+| Unsealed, holding a structural node written before 8.0.0 that cannot be a manifest member: a spine-state field that is not a hash (§5.7.1), or a gate, concluded or not, stored without the fields its hash needs (§4.6). A gate whose field was cleared by an erasure under 8.0.0 is not one of these (§4.9.6). | 1 |
 
 Where more than one row applies, the last one decides. No other Episode is sealed under an earlier version. A seal made under version 1 by an 8.0.0 implementation uses `ordering_version` 2.
 
@@ -1341,7 +1350,7 @@ A structural node or gate written under 8.0.0 has the same member hash in a vers
 | `structural_node_not_committable` | 1 | The structural nodes and gates |
 | `episode_id_not_uuid` | 1 | The Episode identifier |
 
-A verifier works out the reasons from the stored Episode, and reports as unjustified a version 1 or 3 seal made under 8.0.0 that has none, or whose list differs. Whether a seal was made under 8.0.0 is judged from its `sealed_at` and the date from which the implementation states that it writes under 8.0.0. Both checks have limits. The date is the implementation's own statement. "Justified" shows only that the store agrees now: a writer that deleted one old `authored_by` first would get a justified version 3. For a version 1 seal the implementation also reports what the root leaves out: the author and position of each Segment, and every structural node and gate.
+A verifier works out the reasons from the stored Episode, and reports as unjustified a version 1 or 3 seal made under 8.0.0 that has none, or whose list differs. A Segment whose `authored_by` was cleared by an erasure is not one without a stored author, so it is left out. Whether a seal was made under 8.0.0 is judged from its `sealed_at` and the date from which the implementation states that it writes under 8.0.0. Both checks have limits. The date is the implementation's own statement. "Justified" shows only that the store agrees now: a writer that deleted one old `authored_by` first would get a justified version 3. For a version 1 seal the implementation also reports what the root leaves out: the author and position of each Segment, and every structural node and gate.
 
 ## 6. Governance Rules
 
@@ -1371,7 +1380,7 @@ permitted. The refusal and its form are specified in §21 §9 (L3-I6).
 
 Two writes to an existing node are not modifications under this rule: the one
 assignment of author commitments to older Segments, until `sealed_at` is set
-(§5.2.3), and clearing side-channel fields for an erasure (§4.9), sealed or not.
+(§5.2.3), and what an erasure does (§4.9), sealed or not: it clears stored content, salts and copies of a name, sets the state fields that say so, and writes `author_check` and the two hashes of §4.9.6. It changes no hash that a seal commits.
 
 A seal MAY be established at any time at or after close (G-40): the write guard
 takes effect at closure, not at the seal.
@@ -1410,7 +1419,7 @@ A structural delta (rebalancing) that sets `sequence_indices_unchanged: false` i
 
 ### G-11: Witness Threshold (Phase 3)
 
-If a workspace declares `min_counter_signatures > 0` for a `node_type`, a node of that type MUST have at least that many **valid** (G-12) `WitnessRecord` entries before transitioning to SEALED state, counted as follows: the count is the size of a **maximum bipartite matching between distinct `witness_id` values and distinct `public_key_fingerprint` values over the valid records** — not a deduplication of names, not a deduplication of keys, and not a greedy pass, each of which under-counts and (for a greedy pass) depends on record order. One key cannot count twice under two names; one name cannot count twice under two keys. (A under k₁, A under k₂ and B under k₁ admit two witnesses — A/k₂ and B/k₁; a greedy pass that takes A/k₁ first finds one.) The protocol does not mandate a threshold value — this is workspace-configured (§16.4.5). For a node sealed under 8.0.0, whatever its seal version, the matching is over records with a post-quantum scheme only (§16.4.2). A record that was not checked never counts. A verifier counts twice, once without the records that were not checked and once as if they were valid. If both counts fall on the same side of the threshold, that is the result. Otherwise the result is "not determinable" and the seal MUST NOT proceed. **One exception.** A witness record written after the node's author was erased can never be compared with that author. It is stored with `author_check` `not_possible` and is never counted. Where a first seal is short of its threshold only because of such records, it proceeds, because an erasure would otherwise make the Episode unsealable. The `CrystallizationDelta` then lists the node, the reason `author_erased` and the commitments not counted in `witness_threshold_exceptions`, outside every preimage, and a verifier reports the threshold as not met for that reason, never as met. G-11 does not apply to a codicil chain, which has no seal transition.
+If a workspace declares `min_counter_signatures > 0` for a `node_type`, a node of that type MUST have at least that many **valid** (G-12) `WitnessRecord` entries before transitioning to SEALED state, counted as follows: the count is the size of a **maximum bipartite matching between distinct `witness_id` values and distinct `public_key_fingerprint` values over the valid records** — not a deduplication of names, not a deduplication of keys, and not a greedy pass, each of which under-counts and (for a greedy pass) depends on record order. One key cannot count twice under two names; one name cannot count twice under two keys. (A under k₁, A under k₂ and B under k₁ admit two witnesses — A/k₂ and B/k₁; a greedy pass that takes A/k₁ first finds one.) The protocol does not mandate a threshold value — this is workspace-configured (§16.4.5). For a node sealed under 8.0.0, whatever its seal version, the matching is over records with a post-quantum scheme only (§16.4.2). A record that was not checked never counts. A verifier counts twice, once without the records that were not checked and once as if they were valid. If both counts fall on the same side of the threshold, that is the result. Otherwise the result is "not determinable" and the seal MUST NOT proceed. **One exception.** A witness record written after the node's author was erased can never be compared with that author. It is stored with `author_check` `not_possible` and is never counted. Where a first seal is short of its threshold only because of such records, it proceeds, because an erasure would otherwise make the Episode unsealable. The `CrystallizationDelta` then lists the node, the reason `author_erased` and the commitments not counted in `witness_threshold_exceptions`, outside every preimage, and a verifier reports the threshold as "not re-established" (G-12), never as met. G-11 does not apply to a codicil chain, which has no seal transition.
 
 ### G-12: Witness Validity (Phase 3)
 
@@ -1434,7 +1443,7 @@ The HKDF `info` string for node key derivation MUST include `node_type`. Keys de
 
 ### G-17: HITL Invocation Before Resolution (Phase 4)
 
-`resolution_hash` MUST NOT be set on an HITLEventNode in `INVOKED` status. Resolution data may only be written during the `INVOKED → RESOLVED/TIMED_OUT/ESCALATED` transition. An HITLEventNode is the only node type that permits post-creation mutation, and this mutation is constrained to the single-phase transition. The resolution's signatures and text commitment are written in that same transition. On a concluded gate raised under 8.0.0, an erasure MAY clear the two texts and their two salts, and nothing else (§4.6).
+`resolution_hash` MUST NOT be set on an HITLEventNode in `INVOKED` status. Resolution data may only be written during the `INVOKED → RESOLVED/TIMED_OUT/ESCALATED` transition. An HITLEventNode is the only node type that permits post-creation mutation, and this mutation is constrained to the single-phase transition. The resolution's signatures and text commitment are written in that same transition. On a concluded gate raised under 8.0.0, an erasure MAY clear the two texts and their two salts, and nothing else (§4.6). On one raised earlier it MAY clear `context_json`, `rationale` and `resolved_by`, and write `context_hash_v2` and `resolution_hash_v2` once each (§4.9.6).
 
 ### G-18: HITL Crystallization Block (Phase 4)
 
@@ -1756,7 +1765,9 @@ there is no partial state for an incomplete entry to describe.
 
 **G-37.** An implementation that ledgers a Tier 1 operation MUST declare the
 write intent before the first store write, and MUST NOT mark completion before
-every store named in `stores_involved` has recorded completion.
+every store named in `stores_involved` has recorded completion. A `CONTENT_ERASE`
+declares it in the one write that starts the erasure (§4.9.2), so that no intent
+exists without the fields needed to finish it.
 
 **G-38.** An implementation that ledgers a Tier 2 operation MUST write a
 completed entry naming exactly one store, and MUST NOT select that entry as a
@@ -1866,8 +1877,8 @@ and one that does not record and cannot tell.
 |---|---|
 | `COMPLETE` | The operation happened |
 | `NOT_PERFORMED` | It was attempted and did not happen |
-| `PENDING` past the window, `REPLAYING`, or `FAILED` | It was attempted; the outcome is unknown until recovered |
-| No entry | It did not happen, if the implementation conformed then and no gap record covers that time (G-39) |
+| `PENDING` past the window, `REPLAYING`, or `FAILED` | It was attempted; the outcome is unknown, until recovered or, where `unresolved` is true, for good |
+| No entry | It did not happen, if the implementation conformed then and no gap record covers that time (G-39). For a `FORK_RESOLVE` it shows only that the operation did not finish: an interrupted one can have changed the status of some ForkPoints. |
 
 Each conclusion is about one entry, which is one attempt. A `subject_id` can have a `NOT_PERFORMED` entry and a later `COMPLETE` one. Where §12.6 gives NULL, a `COMPLETE` reached by recovery shows that the result exists, not that this entry produced it.
 
@@ -1907,7 +1918,7 @@ WriteIntentEntry {
   concluded_at:          datetime?   (set with COMPLETE and NOT_PERFORMED)
   recovery_started_at:   datetime?   (set on each move to REPLAYING)
   reason:                string?     (a code; required with FAILED and NOT_PERFORMED)
-  unresolved:            boolean     (true only with FAILED: no recovery will try again)
+  unresolved:            boolean     (true only with FAILED: no recovery will try again; for a CONTENT_ERASE, only where its tombstone's fields are lost)
   group_id:              string?     (shared by the entries of one operation that writes several records)
   group_size:            int?        (how many there are; set with group_id)
 }
@@ -1919,7 +1930,7 @@ The entry is outside every seal and has no hash of its own. It carries no author
 
 They answer one question for recovery: **did this write land?**
 
-- `post_state_hash` is the protocol hash of the record the operation writes, computed before the first store write.
+- `post_state_hash` is the protocol hash of the record the operation writes, computed before the first store write for a Tier 1 operation.
 - `pre_state_hash` is the hash of what that record replaces or extends, where there is one.
 - Either is NULL where the table says so. An identifier, or any other value that is not the named hash, MUST NOT be stored there.
 
@@ -1929,14 +1940,14 @@ They answer one question for recovery: **did this write land?**
 | `SIGNAL_COMMIT`, `ATTACHMENT_COMMIT` | NULL | The record's `content_hash` |
 | `CONTEXT_COMMIT` | NULL | The `entry_hash` (§5.7.3). `capture_state` is settled before the intent is declared. A capture that succeeds later is a new entry that `resolves` this one (§4.8.5). |
 | `CODICIL_APPEND` | The prior `codicil_hash`, or NULL for the first | The new `codicil_hash` |
-| `CONTENT_ERASE` | What is erased: the tombstone's `target_hash` | The tombstone hash. Never `NOT_PERFORMED` once a salt or content is destroyed. |
+| `CONTENT_ERASE` | What is erased: the tombstone's `target_hash`, NULL where that is NULL (§4.9.3) | The tombstone hash. Never `NOT_PERFORMED` (§12.7). |
 | `EPISODE_SEAL`, `CRYSTALLIZATION` | The prior `episode_root_hash`, where one exists | The `episode_root_hash` |
 | `BRANCH_ABANDON` | The `branch_point_hash` | The terminus's member hash |
 | `BRANCH_CREATE`, `FORK_CREATE`, `DEPARTURE_FORK_CREATE` | NULL | The structural node's member hash (§5.7.1) |
 | `MERGE_EXECUTE` | `target_merkle_root_pre` | The merge point's member hash |
 | `ASIDE_OPEN`, `SOLILOQUY_INIT` | NULL | The `ASIDE:v2:` or `SOLILOQUY:v2:` hash |
 | `ASIDE_CLOSE`, `SOLILOQUY_CONCLUDE` | The hash of the aside or soliloquy | The terminus or conclusion hash |
-| `MANIFEST_FINALIZE` | NULL | The hash of the manifest it writes (§5.7) |
+| `MANIFEST_FINALIZE` | NULL | The hash of the manifest it writes (§5.7). `subject_id` is the identifier of that stored record, so each manifest has its own. |
 | `EPISODE_CREATE`, `EPISODE_CLOSE`, `EPISODE_ARCHIVE`, `CONSULTATION_COMMIT` | NULL | NULL: the protocol defines no hash for the record. Recovery reads the record named by `subject_id`. |
 | `FORK_RESOLVE` | NULL | The `record_hash` of its `FORK_RESOLVED` audit record, which is written after the status of every ForkPoint. `subject_id` is the `fork_id`. |
 
@@ -1951,7 +1962,7 @@ Tier 2 operations are never recovered. Their hashes only tie the entry to its re
 | Status | Meaning | Recovery candidate |
 |---|---|---|
 | `PENDING` | Declared; not concluded | Yes, once the provisional window has passed |
-| `REPLAYING` | Recovery is running. It ends in `COMPLETE`, `NOT_PERFORMED` or `FAILED`. | Only once `recovery_started_at` is older than the window |
+| `REPLAYING` | Recovery is running. It ends in `COMPLETE`, `NOT_PERFORMED` or `FAILED`, or, for a `CONTENT_ERASE` whose carrier must wait, in `PENDING`. | Only once `recovery_started_at` is older than the window |
 | `COMPLETE` | Every store in `stores_involved` confirmed | No |
 | `FAILED` | The write stopped, and the record is in the structural store without every store confirmed, or it is not known whether it is there | Yes, once the provisional window has passed, unless `unresolved` is true. A write whose connection was lost can still land. |
 | `NOT_PERFORMED` | The record is not in the authoritative structural store, and will not be written under this intent | No |
@@ -1961,21 +1972,22 @@ Tier 2 operations are never recovered. Their hashes only tie the entry to its re
 3. An operation refused before it was declared has no entry. A refusal is a governance event, outside the register (G-1).
 4. `NOT_PERFORMED` applies to Tier 1 only. A Tier 2 entry is written when the store commits, so it is always `COMPLETE`.
 5. The five statuses are a closed set, with no namespaced additions. A reader that meets an unknown one treats the outcome as unknown.
-6. `COMPLETE` and `NOT_PERFORMED` are final. `FAILED` stays open until recovery reaches one of them. A new attempt is a new entry.
+6. `COMPLETE` and `NOT_PERFORMED` are final. `FAILED` stays open until recovery reaches one of them, unless `unresolved` is true: then it stays as it is, and is reported. A new attempt is a new entry.
 7. **Candidates.** A recovery candidate is a Tier 1 entry whose `concluded_at` is NULL, once the provisional window has passed, except a running recovery or an entry with `unresolved` true.
 8. **Conditional changes.** Every status change succeeds only if both the status and `recovery_started_at` are what the changer last read or set. A writer or recovery that loses this stops. The move to `REPLAYING` sets `recovery_started_at`. A recovery that has run longer than the window counts as stopped.
 9. **Deadline.** A write must have been applied or refused before a recovery may conclude that it is absent. So the last moment to send one is the window, less the store request timeout, less the largest clock difference between writers. A writer counts from `initiated_at`, and a recovery from its own `recovery_started_at`. The timeout MUST bound when the store can still apply the write, not only how long the client waits: a store that may apply an abandoned request later does not satisfy it. The conformance claim states the window, the timeout and the clock difference.
 
-**Recovery** compares the structural store with `post_state_hash`:
+**Recovery** compares the structural store with `post_state_hash`. A `CONTENT_ERASE` is never `NOT_PERFORMED`: once started, it only goes forward (§4.9.2).
 
 | Found | Action |
 |---|---|
 | The record is present and matches | Finish the remaining stores, then `COMPLETE` |
-| It matches, but what it is about has been erased since | `FAILED`, unresolved. The index is not written, so `COMPLETE` would be false (G-37), and the record is there, so `NOT_PERFORMED` would be too. |
+| It matches, but what it is about has been erased since (not for a `CONTENT_ERASE`) | `FAILED`, unresolved. The index is not written, so `COMPLETE` would be false (G-37), and the record is there, so `NOT_PERFORMED` would be too. |
 | The record is present and does not match | `FAILED`, unresolved. Never overwrite the record, and never replay the entry again; it stays reported. |
 | Absent, and the recovery can reproduce a record with that exact hash | Write it through the operation's normal checks, then `COMPLETE`. If a check refuses it, `NOT_PERFORMED`. |
 | Absent, and it cannot | `NOT_PERFORMED` |
-| The same, for a `CONTENT_ERASE` | `FAILED`, unresolved, and never `NOT_PERFORMED`. A NULL `last_completed_store` does not show that nothing was destroyed, so recovery looks for the content and salts themselves and reports what it finds. |
+| **For a `CONTENT_ERASE`,** in place of the two rows above: the tombstone is absent and its fields are stored | Resume the steps of §4.9.2 from those fields. `COMPLETE` when the tombstone is in the record. Where only the carrier has to wait, because of the state of its Episode or gate, the entry goes back to `PENDING`, and a later scan takes it up again. |
+| For a `CONTENT_ERASE`: absent, and its fields are lost | `FAILED`, unresolved. Recovery looks for the content and salts themselves and reports what it finds, because a NULL `last_completed_store` does not show that nothing was destroyed. |
 
 Where the table in §12.6 gives NULL, the implementation documents the test it uses, and an entry whose result cannot be established stays `FAILED`. Finding `subject_id` is not enough:
 
@@ -2001,7 +2013,7 @@ They are not rewritten, and are recognised by having no `schema_version`.
 - **Pre and post state.** They had no defined meaning, so a reader MUST NOT compare them with a protocol hash.
 - **`COMPLETE`.** G-37 already forbade marking completion early, so the status keeps its meaning. But through 7.0.1 a declared operation that did not happen had no status of its own, and a writer may have recorded it as `COMPLETE`. Where it matters, a reader confirms that the record exists.
 - **Recovery candidates.** They have no `concluded_at`, so the test of §12.7 rule 7 would select completed ones. The test for them is a Tier 1 entry whose `completed_at` is NULL and whose window has passed, unless recovery has already marked it `unresolved`.
-- **Recovering one.** Recovery looks for the record by the identifier the entry holds, and compares no hash. If every store has it, the entry becomes `COMPLETE` with its `completed_at`. If not, it becomes `FAILED` with `unresolved` true, the one field such an entry can gain, and stays reported. It is never replayed and never `NOT_PERFORMED`, because its writer had no deadline.
+- **Recovering one.** Recovery looks for the record by the identifier the entry holds, and compares no hash. If every store has it, the entry becomes `COMPLETE` with its `completed_at`. If not, it becomes `FAILED` with `unresolved` true, the one field such an entry can gain, and stays reported. That is one conditional change on its status and `completed_at`. The entry never passes through `REPLAYING`, which would need a field it does not have. It is never replayed and never `NOT_PERFORMED`, because its writer had no deadline.
 
 ## 13. Spine Tip Cache
 
@@ -2206,7 +2218,7 @@ The 4.x commitment (`node_id|node_type|spine_root|sequence_index|logical_clock|r
 
 ```
 WitnessRecord {
-  witness_id:              string    (agent_id of the witness)
+  witness_id:              string?   (agent_id of the witness)
   node_id:                 UUID
   node_type:               string
   root:                    Hash      (the outermost sealed commitment witnessed)
@@ -2218,14 +2230,14 @@ WitnessRecord {
   role_detail:             string?   (for CUSTOM)
   commitment_hash:         Hash      (§16.4.2)
   signature_scheme:        string    (§16.6)
-  signature:               bytes     (over the raw commitment; length fixed by the scheme)
-  public_key:              bytes     (length fixed by the scheme)
-  public_key_fingerprint:  Hash      (SHA3-256 of public_key)
+  signature:               bytes?    (over the raw commitment; length fixed by the scheme)
+  public_key:              bytes?    (length fixed by the scheme)
+  public_key_fingerprint:  Hash?     (SHA3-256 of public_key)
   author_check:            string?   ("self", "not_self" or "not_possible"; not in the commitment)
 }
 ```
 
-`author_check` is NULL until the node's author is erased. The erasure sets it once on each existing record, and clears a record marked `self` (§4.9.2). A record written later is stored with `not_possible`.
+`author_check` is NULL until the node's author is erased. The erasure sets it once on each existing record, and clears a record marked `self` (§4.9.2). Only then are `witness_id`, `signature`, `public_key` and `public_key_fingerprint` NULL. A record written later is stored with `not_possible`.
 
 #### 16.4.4 Witness Roles
 
@@ -3672,7 +3684,7 @@ WorkflowDeclaration {
 
 **From `4.0.0`.** `input_context`, `expected_outputs` and `error_detail` are `Committed` fields (§14). `workflow_name` MUST NOT carry content or name a person. Two immutable, hashed fields are added:
 
-- **`serves_branch`**: `{ branch_id, content_hash }`, nullable, for a branch carried out by its own workflow. Audit order does not exist between chains, so the hash is what shows that the branch existed first.
+- **`serves_branch`**: `{ episode_id, branch_id, content_hash }`, nullable, for a branch carried out by its own workflow. `episode_id` is the branch's Episode, which may not be the workflow's. Audit order does not exist between chains, so the hash is what shows that the branch existed first.
 - **`shape_capture`**: `RECORDED` or `NOT_RECORDED`. Under `RECORDED`, every split MUST be recorded, and only then does the absence of a fork mean that nothing split. This follows G-41.
 
 #### §5 ExecutionNode
@@ -3705,7 +3717,7 @@ ExecutionNode {
 
   // Terminal Status (written once, never updated)
   status             ExecutionStatus [COMPLETED | FAILED | INTERRUPTED]
-  error_detail       JSON            [NULLABLE — populated when status ≠ COMPLETED]
+  error_detail       JSON            [NULLABLE — when status ≠ COMPLETED, populated; from 4.0.0, only where it was captured, §19]
   error_type         ErrorType       [NULLABLE — required when status ≠ COMPLETED]
 
   // Integrity
@@ -3733,8 +3745,8 @@ ExecutionNode {
 | `evidence_hash` | Evidence about that run (§4.10.5) | None recorded |
 
 1. L3-I5 linked a retry to its original only by a shared `step_name`. `retry_of` states it. The earlier step is in the same workflow and is not `COMPLETED`.
-2. The same method with a different input is a new attempt on the same branch, not a retry. Another method is another branch.
-   `late_result_of` names an `INTERRUPTED` step of the same workflow and branch, and is never set together with `retry_of`. The two steps are one call, and a count of calls counts them once.
+2. The same method with a different input is a new attempt on the same branch, not a retry. Another method is another branch. So `retry_of` names a step on the same branch, wherever both are on one, and a verifier reports a retry on another branch as invalid. Where the two `input_state` commitments are comparable and differ, it reports "retry with a different input". The node stays valid.
+   `late_result_of` names an `INTERRUPTED` step of the same workflow and branch, and is never set together with `retry_of`. The two steps are one call, and a count of calls counts them once. One step has at most one late result. A late result may be written after its workflow closes, until the Episode freezes; it does not change `unrecorded_calls`, because its call already had a step.
 3. An empty `depends_on` with `depends_on_complete` true states that the step depended on nothing. Without that flag a missing dependency means "unknown", never "independent".
 4. Dependencies are optional. A goal, its branches, their outcomes and the reasons are what a reader of one trace needs first.
 5. `PRECEDES` keeps its meaning: a scheduling constraint, not a cause.
@@ -3865,7 +3877,7 @@ Both forms satisfy W-L3-1, W-L3-2, and W-L3-3. An implementation choosing Form A
 
 #### §9 Immutability Invariants
 
-> **Invariant L3-I3 (Terminal-on-Write).** `ExecutionNode`, `SkillInvocation` and the five types of §15 and §16 are fully immutable after creation. No field may be altered. Implementations MUST reject any update operation. The one exception is clearing the `ref` of a `Committed` field for an erasure (§14).
+> **Invariant L3-I3 (Terminal-on-Write).** `ExecutionNode`, `SkillInvocation` and the five types of §15 and §16 are fully immutable after creation. No field may be altered. Implementations MUST reject any update operation. There are two exceptions, both outside the content hash: clearing the `ref` of a `Committed` field for an erasure (§14), and `SkillInvocation.registry_id` (§6, §13).
 
 > **Invariant L3-I4 (WorkflowDeclaration Mutation Surface).** The only mutable fields on `WorkflowDeclaration` are `status`, `status_updated_at`, and `error_detail`. Any mutation to any other field is a wire-tier violation. Mutations to the permitted three are constrained by the state machine of §10. An erasure (§14) MAY also clear the `ref` of the three `Committed` fields, at any status.
 
@@ -3930,7 +3942,7 @@ Layer 3 writes are anchored to the protocol's audit chain by these `CognitiveDel
 | `LAYER3_ERASURE_STARTED` (no `content_hash`) | `erasure_id`, `targets` (a list of `{ node_id, field, hash }`), `started_at`, `erasure_authority`, `erasure_request_id` |
 | `LAYER3_CONTENT_ERASED` (no `content_hash`) | `erasure_id`, `node_id`, `field`, `hash`, `erased_at`, `erasure_authority`, `erasure_request_id` |
 
-Four events above change from `4.0.0`:
+From `4.0.0` three events above change, and one rule applies to them all:
 
 - `EXECUTION_RECORDED` also carries `branch_id`, `preceded_by` and `observation_declaration` (§18).
 - `SKILL_INVOKED` allows a NULL `invoked_at`.
@@ -3941,7 +3953,7 @@ Four events above change from `4.0.0`:
 
 **`cia_identifier` is mandatory in every Layer 3 audit event.** The principal that performed the write — the workspace's designated CIA for that node type — MUST be recorded. This is what makes the sole-writer principle (§3) verifiable: a verifier walking the audit chain can confirm that every L3 write was performed by the declared CIA, and that no other principal contributed.
 
-**Conformance W-L3-4 (Audit Emission).** Every Layer 3 node creation, every `WorkflowDeclaration.status` mutation and every erasure under §14 MUST emit the corresponding audit event into the chain **before** the operation is considered durable. Implementations MAY order these writes audit store → structural store → index, in which case the audit-event write precedes the node creation in the structural store.
+**Conformance W-L3-4 (Audit Emission).** Every Layer 3 node creation, every `WorkflowDeclaration.status` mutation and every erasure under §14 MUST emit the corresponding audit event into the chain **before** the operation is considered durable. Implementations MAY order these writes audit store → structural store → index, in which case the audit-event write precedes the node creation in the structural store. For an erasure the event this rule needs first is `LAYER3_ERASURE_STARTED`; `LAYER3_CONTENT_ERASED` comes last, as §14 says.
 
 ---
 
@@ -3961,12 +3973,12 @@ This amendment slots into the conformance taxonomy established by Amendment v2.0
 
 | Question | Where the protocol commits | Where the implementation chooses |
 |----------|---------------------------|----------------------------------|
-| What hash algorithm? | Result MUST be deterministic | Implementation picks (SHA3-256 / SHA-256 / other) |
+| What hash algorithm? | Result MUST be deterministic | Implementation picks (SHA3-256 / SHA-256 / other). The commitments and keys of §14 and §15 are fixed. |
 | What byte form? | Field inclusion is fixed | Implementation picks (concatenation / canonical JSON / other) |
 | What `skill_source` values are valid? | Field is recorded immutably | Implementation defines its enum |
 | Who is the CIA? | Sole-writer principle | Workspace names the entity in its `ConformanceDeclaration` |
 | How is CIA enforcement implemented? | Enforcement at wire tier required | Implementation picks (DB ACL / app guard / signing / audit-detection) |
-| What is the audit chain key? | Append-only, hash-chained, per-chain-key | Implementation picks the key dimension |
+| What is the audit chain key? | Append-only, hash-chained, per-chain-key | Implementation picks the key dimension, but an Episode with a workflow that declares `RECORDED` has one chain (§11) |
 
 #### §13 Deferred Items
 
@@ -3982,7 +3994,7 @@ Three protocol surfaces touched by this amendment are explicitly deferred to fut
 
 ### Part V — Shape, Time and Failed Work (8.0.0)
 
-Part V applies to nodes with `schema_version` `4.0.0`. An implementation that declares `NOT_RECORDED` in `shape_capture` (§4) writes none of the types of §15 and §16 and still conforms.
+Part V applies to nodes with `schema_version` `4.0.0`. A workflow that declares `NOT_RECORDED` in `shape_capture` (§4) has none of the types of §15 and §16 written for it. An implementation all of whose workflows do so still conforms.
 
 **These are not the §19 primitives.** An execution fork creates no Episode, and an execution merge joins no cognitive record. All five new types are Layer 3 nodes, and L3-I1, L3-I2 and G-36 apply to each.
 
@@ -4073,11 +4085,11 @@ WorkflowRef { episode_id, workflow_id, content_hash }
 3. A fork commits together with every branch in `initial_branches`, which has no duplicates, or not at all. A verifier checks that each exists, names the fork, is `INITIAL`, and has as `branch_index` its position in the list. The index is a position, not a priority. An `ADDED` branch has none; the audit chain orders it.
 4. A branch thought of later is `ADDED`. Its `trigger` names the step and status that led to it. Where no step did, as when a person asked for it, `trigger` is NULL and a verifier reports "added, no trigger given". A `condition` is a plan; a `trigger` is a reason given afterwards. Neither is read as the other.
 5. **Work that was already done.** Steps already written carry a NULL `branch_id` and cannot change. A later branch lists them in `covers_steps`. A step belongs directly to at most one branch, and a workflow to at most one, by one route (rule 10). A verifier labels membership through `covers_steps` or `covers_workflows` retroactive.
-6. **Declared first.** This is judged for each branch, not each fork, and only where both events are in one audit chain. A step is written when its outcome is known, so the order shows that the branch was **declared before any of its steps was recorded**. It does not show that the branch was declared before the call was issued, and a writer that holds back a step's record cannot be detected. 8.0.0 has no event for the issue of a call. Under `shape_capture` `RECORDED`, all Layer 3 events of the Episode are in one chain (§11). The branch's audit event precedes the `EXECUTION_RECORDED` of all its steps. A `condition` counts as plan-time only if the branch's event also precedes every step of `condition_branch`. A later branch of the same goal with an equal `method_key` and a `condition` that is not `ALWAYS`, where the earlier branch was a plan-time `ALWAYS`, is reported as contradicting the plan. It is "not comparable" where the keys have different salts, and "not determinable" where the two events are not in one chain. Any other second branch by an equal method is reported as "method declared twice for one goal", because one method is one branch (§5). None of this applies between two branches of one `DIVISION` fork: parts of one job often share a tool and settings. These are reports; both branches stay valid.
-7. `method_key.hash` = `SHA3-256( "LAYER3_METHOD_KEY:v1:" ‖ BYTES(salt) ‖ BYTES(canonical method) )`. The canonical method is the content of `method`, as canonical JSON (§5.1.2) where it is structured, so equal methods give equal keys. It is always salted, with one salt for the whole Episode used for nothing else. The salt keeps equal methods in different Episodes from being linked, and protects a method whose own commitment is salted. Where `method` is plain it hides nothing about that method. Erasing any `method` also destroys that salt. Keys already written still compare, and none can be tested against a guess. A branch declared afterwards uses a new salt. Two limits follow: from then on no key in the Episode can be checked against its method, and a method declared both before and after reads "not comparable", so an erasure can hide a contradiction. `hash` and `salt_id` are both in the preimage, and keys with different `salt_id`s are reported as "not comparable", never as different methods.
+6. **Declared first.** This is judged for each branch, not each fork. For the steps of a workflow that serves the branch, a `serves_branch` whose `content_hash` matches the branch shows it, in any chain: the workflow could not have named that hash before the branch existed. For every other step it is judged only where both events are in one audit chain. A step is written when its outcome is known, so the order shows that the branch was **declared before any of its steps was recorded**. It does not show that the branch was declared before the call was issued, and a writer that holds back a step's record cannot be detected. 8.0.0 has no event for the issue of a call. Under `shape_capture` `RECORDED`, all Layer 3 events of the Episode are in one chain (§11). The branch's audit event precedes the `EXECUTION_RECORDED` of all its steps. A `condition` counts as plan-time only if the branch's event also precedes every step of `condition_branch`. A later branch of the same goal with an equal `method_key` and a `condition` that is not `ALWAYS`, where the earlier branch was a plan-time `ALWAYS`, is reported as contradicting the plan. It is "not comparable" where the keys have different salts, and "not determinable" where the two events are not in one chain. Any other second branch by an equal method is reported as "method declared twice for one goal", because one method is one branch (§5). None of this applies between two branches of one `DIVISION` fork: parts of one job often share a tool and settings. These are reports; both branches stay valid.
+7. `method_key.hash` = `SHA3-256( "LAYER3_METHOD_KEY:v1:" ‖ BYTES(salt) ‖ BYTES(canonical method) )`. The canonical method is the content of `method`, as canonical JSON (§5.1.2) where it is structured, so equal methods give equal keys. It is always salted, with one salt for the whole Episode used for nothing else. The salt keeps equal methods in different Episodes from being linked, and protects a method whose own commitment is salted. Where `method` is plain it hides nothing about that method. Erasing any `method` also destroys that salt. Keys already written still compare, and none can be tested against a guess. A branch declared afterwards uses a new salt. Two limits follow: the keys written under the destroyed salt can no longer be checked against their methods, and a method declared both before and after reads "not comparable", so an erasure can hide a contradiction. `hash` and `salt_id` are both in the preimage, and keys with different `salt_id`s are reported as "not comparable", never as different methods.
 8. **The steps of a branch** are the steps that name it, those in its `covers_steps`, every step of a workflow that serves it or is covered by it, and the steps of every branch of a goal whose `parent_branch_id` names it.
 9. No branch is added to a goal that already has a merge.
-10. **Refused when written, reported when found.** A writer MUST refuse a second outcome for a branch, a step or workflow claimed by a second branch, and a branch on a goal that has a merge. A verifier that finds one in a record reports it, and the nodes stay valid.
+10. **Refused when written, reported when found.** A writer MUST refuse a second outcome for a branch, a step or workflow claimed by a second branch, a branch on a goal that has a merge, a second late result for one step (§5), and a merge on a goal that has one, unless it names in `resolves` an `UNRESOLVED` merge of that goal that no other merge resolves. A verifier that finds one in a record reports it, and the nodes stay valid.
 
 #### §16 Outcome and Merge
 
@@ -4122,7 +4134,7 @@ Conflict   { between: UUID[], subject: Committed, values: Committed[], resolutio
 4. A branch with no outcome is listed with a NULL `outcome_id`. An outcome written for it later is reported as "decided after the merge" and does not change what the merge says.
 5. **A merge never hides a disagreement.** Each conflict keeps one value for each branch in `between`, in that order. `between` holds at least two different branches of the merge; one that gave no value on the subject is left out. An erased value keeps its place, and loses only its `ref`. `subject`, `values` and `resolution` are salted, each value under its own salt, because equal commitments would show which branches agreed. One with a NULL `resolution` was left open, and the merge is then `UNRESOLVED`. This follows G-23's principle and not its mechanism: G-23 refuses such a merge, and this one records it.
 6. A `RUNNER` outcome is never read as the agent's decision. A `HUMAN` one names the person only through the gate. With no gate, it says that a person decided and not who.
-7. **A goal has one merge,** with one exception: a single further merge may settle an `UNRESOLVED` one by naming it in `resolves`. The first is unchanged. The settling merge MUST NOT be `UNRESOLVED` itself. Its `conflicts` begin with those of the first, in the same order and with the same `between`: the position ties the two together, because new salts make the commitments unmatchable. Any new conflicts follow. Two merges that name the same one are reported, and neither is chosen.
+7. **A goal has one merge,** with one exception: a single further merge may settle an `UNRESOLVED` one by naming it in `resolves`. A writer refuses any other (§15 rule 10). The first is unchanged. The settling merge MUST NOT be `UNRESOLVED` itself. Its `conflicts` begin with those of the first, in the same order and with the same `between`: the position ties the two together, because new salts make the commitments unmatchable. Any new conflicts follow. Two merges that name the same one are reported, and neither is chosen.
 8. An outcome or merge may be written after its workflow closes, until the Episode freezes. A goal with no merge in a frozen Episode is "open at freeze", which is a state and not a defect.
 
 **Across Episodes.** The merge lives in the reconciling Episode and points outward only, because the others may be frozen.
@@ -4171,7 +4183,7 @@ Two existing fields get definitions:
 1. NULL means "not observed". It never means "did not happen".
 2. No time is derived from another field. In particular, `executed_at` minus `duration_ms` is not a start time: the two may come from different clocks.
 3. A call whose issue was not observed is still recorded, with the outcome the writer did observe.
-4. An interrupted call may have `started_at` and no `finished_at`. Its interval is open, so whether it overlaps a later call is unstated. From `4.0.0`, `FAILED` means the writer observed the call end. A timeout reported from where the call ran is an observed end, so `FAILED` is allowed. A writer that stops waiting first records `INTERRUPTED`: with `TIMEOUT` where its own time limit made it stop, and with `OUTCOME_UNKNOWN` where it lost the call for any other reason. A result that arrives after the step is written is a new step with its own times. It names the first in `late_result_of`, and is never a change to it or a `retry_of` it. `error_type` `TIMEOUT` pairs with either status.
+4. An interrupted call may have `started_at` and no `finished_at`. Its interval is open, so whether it overlaps a later call is unstated. From `4.0.0`, `FAILED` means the writer observed the call end. A timeout reported from where the call ran is an observed end, so `FAILED` is allowed. A writer that stops waiting first records `INTERRUPTED`: with `TIMEOUT` where its own time limit made it stop, with the cause where it knows one, and with `OUTCOME_UNKNOWN` where it knows none. §19 lists which causes may go with `INTERRUPTED`. A result that arrives after the step is written is a new step with its own times. It names the first in `late_result_of`, and is never a change to it or a `retry_of` it. `error_type` `TIMEOUT` pairs with either status.
 5. A `duration_ms` that is not NULL requires an `issued_at` that is not NULL. Both ends of `duration_ms` come from one clock source. It need not equal `finished_at` minus `issued_at`, because the writer may observe the outcome later than the call finished.
 6. Every timestamp on a node with the new `schema_version` MUST carry a UTC offset.
 
@@ -4259,7 +4271,7 @@ This section binds the reference byte form and no other (§8). In it, fields are
 |---|---|
 | All | `node_id`, `node_type`, `schema_version`, then: |
 | `WorkflowDeclaration` | As in 3.0.0, then `serves_branch`, `shape_capture` |
-| `ExecutionNode` | As in 3.0.0 with the three times after `duration_ms`, then the added fields of §5 in order, then `failure_reason`, `failure_scope`, `conditions` |
+| `ExecutionNode` | As in 3.0.0 with the three times after `duration_ms`, then the fields of the table in §5 in row order, a row with two fields in the order given, then `failure_reason`, `failure_scope`, `conditions` |
 | `SkillInvocation` | As in 3.0.0, then `error_type`, `failure_reason`, `failure_scope`, `conditions` |
 | The five new types | `workflow_id`, `episode_id`, `declared_by`, `declared_at`, then the fields of §15 or §16 in order |
 
@@ -4303,7 +4315,7 @@ Compliance with L3-I6 cannot be checked by verifying the Episode seal, which com
 
 ### Relation to context entries (6.0.0)
 
-`SkillInvocation` is unchanged. A `tool_output` context entry binds an invocation by its `content_hash` (§4.8.1). A conforming implementation writes the entry when the rendered result enters an agent's context; the invocation alone does not put the result under the Episode seal, and the entry alone does not record that the agent performed the action.
+Context entries change nothing in `SkillInvocation`. A `tool_output` context entry binds an invocation by its `content_hash` (§4.8.1). A conforming implementation writes the entry when the rendered result enters an agent's context; the invocation alone does not put the result under the Episode seal, and the entry alone does not record that the agent performed the action.
 
 ## 22. References
 

@@ -442,7 +442,7 @@ Fixture (from the vector file): two records over the same node (`550e8400-e29b-4
 - **Class:** REQUIRED
 - **Spec Reference:** G-11, §16.4.3
 - **Inputs:** a threshold of 1, an erased author, and in turn: one valid post-quantum record written after the erasure; the same at a threshold of 2; no record; one whose scheme is not implemented; the first again with the author known and equal to the witness.
-- **Expected Output:** The first seal proceeds, and `witness_threshold_exceptions` lists the node, `author_erased` and the record's commitment. None of the others proceeds. A verifier reports the threshold as not met for that reason.
+- **Expected Output:** The first seal proceeds, and `witness_threshold_exceptions` lists the node, `author_erased` and the record's commitment. None of the others proceeds. A verifier reports the threshold as "not re-established".
 - **Failure Condition:** The record counted; the exception not stored; the exception used where anything but the erasure left the threshold short.
 
 ### 4.4 Human Gates Raised Under 8.0.0 (§4.6)
@@ -477,8 +477,9 @@ Fixture (from the vector file): two records over the same node (`550e8400-e29b-4
 **HG-004** — Gates Raised Before 8.0.0
 - **Class:** REQUIRED for the Human-in-the-Loop profile
 - **Spec Reference:** §4.6, §4.9.6
-- **Expected Output:** They keep their version 2 hashes, even when resolved later. A request to erase a person clears the stored names and texts, and is answered with the limit that these gates hold them in the hash.
-- **Failure Condition:** An older gate is given a version 3 hash; the limit is not reported.
+- **Inputs:** `older_gate` in the vector file: the gate before and after its context, its rationale and its resolver's name are erased.
+- **Expected Output:** They keep their version 2 hashes, even when resolved later. A request to erase a person clears the stored names and texts, and is answered with the limit that these gates hold them in the hash. Each cleared field has a `gate_text` tombstone with the `target_hash` in the vector. The member hash is `member_hash` before and after, so the Episode still seals under the version it is on. Afterwards the member reads "not recomputable, text erased".
+- **Failure Condition:** An older gate is given a version 3 hash; the limit is not reported; the erasure leaves the Episode with no version it can seal under; the stored `context_hash` or `resolution_hash` of a 4.x gate is overwritten; a stored version 2 hash is used for a phase from which nothing was erased.
 
 ### 4.5 Renewing Signatures (§16.7)
 

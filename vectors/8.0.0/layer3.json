@@ -189,6 +189,17 @@
     "salt_id": "554bc01278347ef3a32729b1287f3ac6624ea24c72a0bb3cd968864990b0ed7d",
     "ref": "content/15"
    }
+  },
+  {
+   "node_type": "WorkflowDeclaration",
+   "field": "input_context",
+   "content": {},
+   "salt_hex": "2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a",
+   "committed": {
+    "hash": "4385109c5378a477bcc427f72215633c6a8aae51737c08947e9ef6c4c1c858d4",
+    "salt_id": "52f1d870d351933f6c706b645fd9a7880a0e3417c8676a0751d9e80ac19849e9",
+    "ref": "content/16"
+   }
   }
  ],
  "method_key": {
@@ -821,6 +832,37 @@
     "conditions": null
    },
    "content_hash": "28b9b6456e9d45705c2ecf0694a757d4f6f29348ca4bd378e5331f74259389c1"
+  },
+  {
+   "node": {
+    "node_id": "00000000-0000-4000-8000-000000000016",
+    "node_type": "WorkflowDeclaration",
+    "schema_version": "4.0.0",
+    "episode_id": "00000000-0000-4000-8000-00000000001e",
+    "intention_id": null,
+    "mandate_id": null,
+    "workflow_name": "archive lookup",
+    "workflow_version": "1.0.0",
+    "declared_by": "agent-β",
+    "declared_at": "2027-01-01T09:00:00.123000+00:00",
+    "input_context": {
+     "hash": "4385109c5378a477bcc427f72215633c6a8aae51737c08947e9ef6c4c1c858d4",
+     "salt_id": "52f1d870d351933f6c706b645fd9a7880a0e3417c8676a0751d9e80ac19849e9",
+     "ref": "content/16"
+    },
+    "expected_outputs": null,
+    "timeout_ms": null,
+    "serves_branch": {
+     "episode_id": "00000000-0000-4000-8000-000000000001",
+     "branch_id": "00000000-0000-4000-8000-000000000005",
+     "content_hash": "1d3ae4aecd95504eff52512b7372710173191229ecfba52e2c95a8a0a194cdd3"
+    },
+    "shape_capture": "RECORDED",
+    "status": "DECLARED",
+    "status_updated_at": null,
+    "error_detail": null
+   },
+   "content_hash": "1357687bf71810facb245c33ef2848a2134438d874c0e788c0f927dffb53e1d9"
   }
  ]
 }

@@ -116,6 +116,11 @@ def build() -> dict:
             finished_at=T + timedelta(seconds=30), output_state=c("ExecutionNode", "output_state", "41.5"), status="COMPLETED",
             late_result_of=nid(21)),
     ]
+    # a workflow of another Episode that carries out the first branch
+    nodes.append(L.WorkflowDeclarationV4(
+        node_id=nid(22), episode_id=nid(30), workflow_name="archive lookup", declared_by="agent-β", declared_at=T, shape_capture="RECORDED",
+        input_context=c("WorkflowDeclaration", "input_context", {}, b"\x2a" * 32),
+        serves_branch=L.ServesBranch(episode_id=nid(1), branch_id=first, content_hash=L.compute_layer3_content_hash_v4(nodes[2]))))
     assert key != L.compute_method_key("ask the registry", METHOD_SALT)
     return {
         "status": "DRAFT, not ratified",

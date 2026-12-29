@@ -74,6 +74,16 @@ def build() -> dict:
     entries["resolution_ed25519"] = (resolution_hash, entry("resolution_ed25519", ed, resolution_hash, 3))
     gate = gate.model_copy(update={"resolution_signatures": (entries["resolution"][1], entries["resolution_ed25519"][1])})
 
+    older = G.OlderGate(hitl_event_id=nid(30), hitl_request_id="req-0", episode_id=nid(1), gate_type="APPROVAL_REQUIRED",
+                        requesting_agent="agent-α", invoked_at=T, status="RESOLVED", decision="APPROVED", resolved_by="person-7f3a",
+                        resolved_at=T, context_json='{"ask":"release?"}', rationale="fine")
+    cleared, targets = older, []
+    for field in ("context_json", "rationale", "resolved_by"):
+        cleared, target = G.erase_older_gate_field(cleared, field)
+        targets.append({"field": field, "target_hash": target})
+    member, _ = G.older_gate_member(older)
+    assert G.older_gate_member(cleared, frozenset(t["target_hash"] for t in targets)) == (member, G.NOT_RECOMPUTABLE)
+
     old_hash = sha3_256(b"a commitment witnessed under ed25519")
     entries["old_witness"] = (old_hash, entry("old_witness", ed, old_hash, 2))
     lost = S.SignatureEntry(signature_scheme="ed25519", public_key=None, signature=b"\x07" * 64, key_derivation_version=1)
@@ -94,6 +104,8 @@ def build() -> dict:
                  "context_salt_hex": context_salt.hex(), "rationale_salt_hex": rationale_salt.hex(),
                  "invocation_entries": ["invocation"], "resolution_entries": ["resolution", "resolution_ed25519"],
                  "context_hash": context_hash, "resolution_hash": resolution_hash, "node_hash": G.compute_hitl_node_hash_v3(gate)},
+        "older_gate": {"before": json.loads(older.model_dump_json()), "erased": targets, "after": json.loads(cleared.model_dump_json()),
+                       "member_hash": member, "report_after": G.NOT_RECOMPUTABLE},
         "renewals": [{**json.loads(r.model_dump_json(exclude={"signatures"})), "covered": ["old_witness"],
                       "excluded": [{"signed_hash": s.signed_hash, "signature_scheme": s.entry.signature_scheme, "signature": s.entry.signature.hex(),
                                     "key_derivation_version": s.entry.key_derivation_version, "reason": s.excluded,

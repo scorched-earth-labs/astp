@@ -89,7 +89,8 @@ def is_recovery_candidate(entry: LedgerEntry, *, tier: int, now: datetime, windo
 def is_older_recovery_candidate(*, completed_at: Optional[datetime], initiated_at: datetime, tier: int, now: datetime, window: timedelta,
                                 unresolved: bool = False) -> bool:
     """For an entry with no ``schema_version`` (SPEC §12.9). It has no
-    ``concluded_at``, so a completed one would look open under the 8.0.0 test."""
+    ``concluded_at``, so a completed one would look open under the 8.0.0 test.
+    It is concluded in one change and never passes through ``REPLAYING``."""
     return tier == 1 and completed_at is None and not unresolved and now - initiated_at > window
 
 
@@ -117,14 +118,18 @@ def coordinator_loss_gap_start(*, last_scan_started_at: datetime, window: timede
 
 def recovery_action(*, declared_hash: Optional[str], found_hash: Optional[str], reproduced_hash: Optional[str] = None,
                     checks_pass: bool = True, operation: Optional[str] = None, made_by_another_intent: bool = False,
-                    subject_erased: bool = False) -> str:
+                    subject_erased: bool = False, erasure_fields_stored: bool = False) -> str:
     """What a recovery does, from what the structural store holds. ``found_hash``
     is NULL when the record is absent. Not for operations whose declared hash is
     NULL: the implementation documents its own test for those.
 
     ``made_by_another_intent``: for a seal, the Episode stores the ``intent_id`` of
     another entry. ``subject_erased``: what the record is about was erased since,
-    so the remaining stores will not be written."""
+    so the remaining stores will not be written.
+
+    A ``CONTENT_ERASE`` with its tombstone's fields stored is resumed from them
+    (SPEC §4.9.2). If its carrier must still wait, the entry goes back to
+    ``PENDING``. It is never ``not_performed``."""
     if declared_hash is None:
         raise ValueError("no declared hash: use the operation's documented test")
     if found_hash is not None:
@@ -132,10 +137,11 @@ def recovery_action(*, declared_hash: Optional[str], found_hash: Optional[str], 
             return "failed_unresolved"
         if made_by_another_intent:
             return "not_performed"
-        return "failed_unresolved" if subject_erased else "finish_remaining_stores"
+        return "failed_unresolved" if subject_erased and operation != "CONTENT_ERASE" else "finish_remaining_stores"
+    if operation == "CONTENT_ERASE":
+        return "resume_erasure" if erasure_fields_stored else "failed_unresolved"
     if reproduced_hash != declared_hash or not checks_pass:
-        # part of an erasure may have run, whatever the entry says, so it is never "did not happen"
-        return "failed_unresolved" if operation == "CONTENT_ERASE" else "not_performed"
+        return "not_performed"
     return "write_then_complete"
 
 

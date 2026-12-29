@@ -25,6 +25,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from astp.core.seal_v2 import compute_hitl_context_hash_v2, compute_hitl_node_hash_v2, compute_hitl_resolution_hash_v2
 from astp.core.seal_v4 import _check_salt
 from astp.protocol.encoding import BYTES, HASH, LIST, STRING, TIMESTAMP, UUID_, hash_fields
 from astp.protocol.errors import GovernanceViolation
@@ -150,3 +151,66 @@ def erase_gate_text(g: GateV3, field: str) -> GateV3:
         raise GovernanceViolation("a pending gate must be concluded before its text is erased (G-17)")
     names = {"context_json": ("context_json", "context_salt"), "rationale": ("rationale", "rationale_salt")}[field]
     return g.model_copy(update=dict.fromkeys(names))
+
+
+# ── gates raised before 8.0.0 ───────────────────────────────────────────────
+
+RECOMPUTED, NOT_RECOMPUTABLE = "recomputed", "not recomputable, text erased"
+
+
+class OlderGate(BaseModel):
+    """The stored fields of a gate raised before 8.0.0. Its texts and its
+    resolver's name enter its hashes as they are, so clearing one means that the
+    hash can no longer be computed. ``context_hash_v2`` and ``resolution_hash_v2``
+    are written by the erasure, before anything is cleared."""
+    hitl_event_id: UUID
+    hitl_request_id: str
+    episode_id: UUID
+    gate_type: str
+    requesting_agent: str
+    invoked_at: datetime
+    status: str
+    decision: Optional[str] = None
+    resolved_by: Optional[str] = None
+    resolved_at: Optional[datetime] = None
+    context_json: Optional[str] = None
+    rationale: Optional[str] = None
+    context_hash_v2: Optional[str] = None
+    resolution_hash_v2: Optional[str] = None
+
+
+def _older_context_hash(g: OlderGate) -> str:
+    if g.context_json is None:
+        raise GovernanceViolation("this gate has no stored context, so it cannot be sealed under version 2 or later")
+    return compute_hitl_context_hash_v2(g.hitl_request_id, g.episode_id, g.gate_type, g.requesting_agent, g.invoked_at, g.context_json)
+
+
+def _older_resolution_hash(g: OlderGate) -> str:
+    if None in (g.decision, g.resolved_by, g.resolved_at):
+        raise GovernanceViolation("this gate has no complete resolution, so it cannot be sealed under version 2 or later")
+    return compute_hitl_resolution_hash_v2(g.hitl_event_id, g.decision, g.resolved_by, g.resolved_at, g.rationale)
+
+
+def erase_older_gate_field(g: OlderGate, field: str) -> Tuple[OlderGate, str]:
+    """Clear one field, and return the ``target_hash`` of its tombstone. The hash
+    of its phase is stored in the same write, because it cannot be computed later."""
+    if g.status not in TERMINAL:
+        raise GovernanceViolation("a pending gate must be concluded before its text is erased (G-17)")
+    stored, compute = {"context_json": ("context_hash_v2", _older_context_hash), "rationale": ("resolution_hash_v2", _older_resolution_hash),
+                       "resolved_by": ("resolution_hash_v2", _older_resolution_hash)}[field]
+    target = getattr(g, stored) or compute(g)
+    return g.model_copy(update={stored: target, field: None}), target
+
+
+def older_gate_member(g: OlderGate, erased: frozenset = frozenset()) -> Tuple[str, str]:
+    """The ``HITL_NODE:v2:`` member and how it was found. ``erased`` holds the
+    ``target_hash`` of every ``gate_text`` erasure that has started for this gate.
+    A stored hash is used for those phases and for no other."""
+    phases, report = [], RECOMPUTED
+    for stored, compute in ((g.context_hash_v2, _older_context_hash), (g.resolution_hash_v2, _older_resolution_hash)):
+        if stored is not None and stored in erased:
+            phases.append(stored)
+            report = NOT_RECOMPUTABLE
+        else:
+            phases.append(compute(g))
+    return compute_hitl_node_hash_v2(*phases), report

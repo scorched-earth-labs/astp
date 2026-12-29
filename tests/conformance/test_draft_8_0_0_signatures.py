@@ -352,3 +352,30 @@ def test_optional_component_types_and_reported_names():
     assert V.model_reported_value(["b", "a", "b"]) == b'["a","b"]' and V.model_reported_value(["a"]) == b'["a"]'
     with pytest.raises(ValueError):
         V.model_reported_value([])
+
+
+# ── erasing from a gate raised before 8.0.0 ──
+
+def test_an_older_gate_still_seals_after_its_text_is_erased():
+    x = J["older_gate"]
+    g, member = G.OlderGate(**x["before"]), x["member_hash"]
+    assert G.older_gate_member(g) == (member, "recomputed")
+    erased = set()
+    for t in x["erased"]:
+        g, target = G.erase_older_gate_field(g, t["field"])
+        assert target == t["target_hash"]
+        erased.add(target)
+        assert getattr(g, t["field"]) is None and G.older_gate_member(g, frozenset(erased)) == (member, x["report_after"])
+    assert g == G.OlderGate(**x["after"])
+    with pytest.raises(GovernanceViolation):
+        G.older_gate_member(g)                                        # cleared, and no erasure says so
+
+
+def test_a_stored_hash_is_used_only_for_what_was_erased():
+    g = G.OlderGate(**J["older_gate"]["before"])
+    forged = g.model_copy(update={"context_hash_v2": "ab" * 32})
+    assert G.older_gate_member(forged) == G.older_gate_member(g)       # recomputed, whatever is stored
+    with pytest.raises(GovernanceViolation):
+        G.erase_older_gate_field(g.model_copy(update={"status": "INVOKED"}), "context_json")
+    with pytest.raises(GovernanceViolation):                          # it never had a context: version 1, as before
+        G.older_gate_member(g.model_copy(update={"context_json": None}))

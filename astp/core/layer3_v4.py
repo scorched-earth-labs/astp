@@ -142,6 +142,8 @@ class WorkflowRef(_Record):
 
 
 class ServesBranch(_Record):
+    """``episode_id`` is the branch's Episode, which may not be the workflow's."""
+    episode_id: UUID
     branch_id: UUID
     content_hash: str
 

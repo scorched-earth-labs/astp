@@ -80,6 +80,56 @@
   "resolution_hash": "b324c0e7e44652e3b830399c2db9ee5d3690224128bd9a3ac619ac6a551bb097",
   "node_hash": "73519ef4a598272fe2f650d837556f2ece9099d1935c5bff301c66e3da9c3c6b"
  },
+ "older_gate": {
+  "before": {
+   "hitl_event_id": "00000000-0000-4000-8000-00000000001e",
+   "hitl_request_id": "req-0",
+   "episode_id": "00000000-0000-4000-8000-000000000001",
+   "gate_type": "APPROVAL_REQUIRED",
+   "requesting_agent": "agent-α",
+   "invoked_at": "2027-01-01T09:00:00.123000Z",
+   "status": "RESOLVED",
+   "decision": "APPROVED",
+   "resolved_by": "person-7f3a",
+   "resolved_at": "2027-01-01T09:00:00.123000Z",
+   "context_json": "{\"ask\":\"release?\"}",
+   "rationale": "fine",
+   "context_hash_v2": null,
+   "resolution_hash_v2": null
+  },
+  "erased": [
+   {
+    "field": "context_json",
+    "target_hash": "aa8b9c4084b36e14785e6c26406e29c89ceb286c1351cd2fd59e5f81b8473f27"
+   },
+   {
+    "field": "rationale",
+    "target_hash": "c56262e040f7f7b4f6de19eb734d01f94798e654b82f8a389c6237c3b4087ece"
+   },
+   {
+    "field": "resolved_by",
+    "target_hash": "c56262e040f7f7b4f6de19eb734d01f94798e654b82f8a389c6237c3b4087ece"
+   }
+  ],
+  "after": {
+   "hitl_event_id": "00000000-0000-4000-8000-00000000001e",
+   "hitl_request_id": "req-0",
+   "episode_id": "00000000-0000-4000-8000-000000000001",
+   "gate_type": "APPROVAL_REQUIRED",
+   "requesting_agent": "agent-α",
+   "invoked_at": "2027-01-01T09:00:00.123000Z",
+   "status": "RESOLVED",
+   "decision": "APPROVED",
+   "resolved_by": null,
+   "resolved_at": "2027-01-01T09:00:00.123000Z",
+   "context_json": null,
+   "rationale": null,
+   "context_hash_v2": "aa8b9c4084b36e14785e6c26406e29c89ceb286c1351cd2fd59e5f81b8473f27",
+   "resolution_hash_v2": "c56262e040f7f7b4f6de19eb734d01f94798e654b82f8a389c6237c3b4087ece"
+  },
+  "member_hash": "ae79a8069d0bd72b3ca747296bc0da91e44053e46361cd34f83a65c1c616ba6d",
+  "report_after": "not recomputable, text erased"
+ },
  "renewals": [
   {
    "renewal_id": "00000000-0000-4000-8000-00000000000a",

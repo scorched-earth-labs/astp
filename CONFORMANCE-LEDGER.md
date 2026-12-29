@@ -34,7 +34,7 @@ A ledger entry is evidence about an attempt to write. These vectors test that it
 **WL-003** — Recovery Candidates
 - **Class:** REQUIRED
 - **Spec Reference:** §12.7 rules 4, 6 and 7
-- **Expected Output:** A Tier 1 `PENDING` entry older than `W` is a candidate, as is a `FAILED` one older than `W` and not `unresolved`, and a `REPLAYING` one whose `recovery_started_at` is older than `W`. Nothing else is: not an entry inside `W`, a concluded entry, a running recovery, an `unresolved` entry, or a Tier 2 entry. For an entry from before 8.0.0 the test is a NULL `completed_at` (§12.9), so a completed one is not selected.
+- **Expected Output:** A Tier 1 `PENDING` entry older than `W` is a candidate, as is a `FAILED` one older than `W` and not `unresolved`, and a `REPLAYING` one whose `recovery_started_at` is older than `W`. Nothing else is: not an entry inside `W`, a concluded entry, a running recovery, an `unresolved` entry, or a Tier 2 entry. For an entry from before 8.0.0 the test is a NULL `completed_at` (§12.9), so a completed one is not selected, and such an entry is concluded without passing through `REPLAYING`.
 - **Failure Condition:** Any other selection.
 
 **WL-004** — One Winner
@@ -62,11 +62,12 @@ A ledger entry is evidence about an attempt to write. These vectors test that it
   | Record present, hash different | `FAILED`, unresolved; the record is not touched |
   | Absent, the exact record can be reproduced | Write it through the normal checks; refused by a check is `NOT_PERFORMED` |
   | Absent, it cannot | `NOT_PERFORMED` |
-  | The same, for a `CONTENT_ERASE` | `FAILED`, unresolved |
+  | A `CONTENT_ERASE` whose tombstone is absent and whose fields are stored | Resume the erasure (§4.9.2). `COMPLETE` once the tombstone is in the record; back to `PENDING` while its carrier must wait |
+  | A `CONTENT_ERASE` whose fields are lost | `FAILED`, unresolved |
 
   A seal whose stored `intent_id` is another entry's is `NOT_PERFORMED`.
 
-- **Failure Condition:** Content left behind by a write concluded as `NOT_PERFORMED`, or destroyed while another open entry may still name it; two seal entries for one seal both concluded `COMPLETE`; a record replayed after its subject was erased; a different record overwritten or replayed; a record with another hash written in its place.
+- **Failure Condition:** A `CONTENT_ERASE` concluded as `NOT_PERFORMED`, or no longer retried while its fields are stored; content left behind by a write concluded as `NOT_PERFORMED`, or destroyed while another open entry may still name it; two seal entries for one seal both concluded `COMPLETE`; a record replayed after its subject was erased; a different record overwritten or replayed; a record with another hash written in its place.
 
 **WL-007** — Where There Is No Hash
 - **Class:** REQUIRED
@@ -78,7 +79,7 @@ A ledger entry is evidence about an attempt to write. These vectors test that it
 **WL-008** — What an Entry Shows
 - **Class:** REQUIRED for a verifier that reads the ledger
 - **Spec Reference:** §12.4.2, §12.8, §12.9
-- **Expected Output:** the §12.4.2 conclusion table. A missing entry inside a gap, or from before the implementation conformed, shows nothing. An unknown status reads as "outcome unknown". A record present under the hash of a `NOT_PERFORMED` entry, with no other entry to account for it, is a violation.
+- **Expected Output:** the §12.4.2 conclusion table. A missing entry inside a gap, or from before the implementation conformed, shows nothing. For a `FORK_RESOLVE` a missing entry shows only that it did not finish. An `unresolved` entry stays unknown for good. An unknown status reads as "outcome unknown". A record present under the hash of a `NOT_PERFORMED` entry, with no other entry to account for it, is a violation.
 - **Failure Condition:** "It did not happen" concluded for a time a gap record covers; an entry without `schema_version` compared with a protocol hash.
 
 **WL-009** — A Lost Coordinator Leaves a Gap

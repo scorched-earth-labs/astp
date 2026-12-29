@@ -172,12 +172,12 @@ def test_success_on_retry_needs_the_same_input_and_the_same_branch():
         first = b.step(x, ok=False)
         again = b.step(x, retry_of=first, input_state=text(content, salt))
         b.outcome(x, "USED")
-        assert b.codes() == []
+        assert b.codes() == (["RETRY_WITH_DIFFERENT_INPUT"] if content == "other" else [])     # another salt: not comparable
         assert succeeded_on_retry(b.record()) == ([(first, again)] if expect else [])
     b = Build()
     x, y = b.branch("one"), b.branch("two")
     b.step(y, retry_of=b.step(x, ok=False))                       # another branch is another method
-    assert succeeded_on_retry(b.record()) == []
+    assert succeeded_on_retry(b.record()) == [] and "RETRY_INVALID" in b.codes()
 
 
 def test_a_fallback_added_after_a_failure():
@@ -350,7 +350,7 @@ def test_work_claimed_afterwards_is_labelled_and_claimed_once():
 def test_a_workflow_serves_one_branch_and_names_it_by_hash():
     b = Build()
     x = b.branch()
-    w = b.workflow(episode_id=EP2, serves_branch=dict(branch_id=x, content_hash=b.hash(x)))
+    w = b.workflow(episode_id=EP2, serves_branch=dict(episode_id=EP, branch_id=x, content_hash=b.hash(x)))
     s = b.step(workflow_id=w, episode_id=EP2)
     o = b.outcome(x, "USED")
     source = dict(episode_id=EP2, node_id=s, content_hash=b.hash(s), audit_head="aa" * 32)
@@ -373,8 +373,13 @@ def test_a_workflow_serves_one_branch_and_names_it_by_hash():
 def test_a_served_workflow_that_names_the_wrong_hash_or_is_out_of_reach():
     b = Build()
     x = b.branch()
-    w = b.workflow(serves_branch=dict(branch_id=x, content_hash="00" * 32))
+    w = b.workflow(serves_branch=dict(episode_id=EP, branch_id=x, content_hash="00" * 32))
     b.step(workflow_id=w)
+    b.outcome(x, "USED")
+    assert b.codes() == ["SERVED_BRANCH_MISMATCH"]
+    b = Build()                                                     # the right hash under the wrong Episode
+    x = b.branch()
+    b.step(workflow_id=b.workflow(serves_branch=dict(episode_id=EP2, branch_id=x, content_hash=b.hash(x))))
     b.outcome(x, "USED")
     assert b.codes() == ["SERVED_BRANCH_MISMATCH"]
     b = Build()
@@ -726,7 +731,7 @@ def test_a_search_that_completes_and_finds_nothing_is_a_lesser_finding():
 def test_steps_out_of_reach_contradict_nothing():
     b = Build()
     x = b.branch()
-    b.workflow(episode_id=EP2, serves_branch=dict(branch_id=x, content_hash=b.hash(x)))
+    b.workflow(episode_id=EP2, serves_branch=dict(episode_id=EP, branch_id=x, content_hash=b.hash(x)))
     b.outcome(x, "USED")
     r = b.record()
     assert [f.code for f in verify_shape(r)] == ["OUTCOME_CONTRADICTS_STEPS"]
@@ -774,6 +779,49 @@ def test_what_a_writer_refuses_a_verifier_reports():
     b.merge("SELECTED", [(x, o)])
     with pytest.raises(Layer3GovernanceError):
         refuse_out_of_place(b.record(), late)
+
+
+def test_a_second_merge_is_refused_unless_it_settles_an_open_one():
+    def merges(first):
+        b = Build()
+        x, y = b.branch("one"), b.branch("two")
+        for z in (x, y):
+            b.step(z)
+        pairs = [(x, b.outcome(x, "USED")), (y, b.outcome(y, "DISCARDED"))]
+        return b, pairs, b.merge(first, pairs)
+
+    def refused(b, i):
+        node = b.nodes.pop()
+        assert node.node_id == i
+        with pytest.raises(Layer3GovernanceError):
+            refuse_out_of_place(b.record(), node)
+        b.nodes.append(node)
+        return True
+
+    b, pairs, _ = merges("SELECTED")
+    assert refused(b, b.merge("SELECTED", pairs)) and "GOAL_MERGED_TWICE" in b.codes()
+    b, pairs, first = merges("SELECTED")
+    assert refused(b, b.merge("SELECTED", pairs, resolves=first))            # it was not open
+    b, pairs, first = merges("UNRESOLVED")
+    settling = b.merge("SELECTED", pairs, resolves=first)
+    node = b.nodes.pop()
+    refuse_out_of_place(b.record(), node)                                    # the one that is allowed
+    b.nodes.append(node)
+    assert settling == node.node_id and "GOAL_MERGED_TWICE" not in b.codes()
+    assert refused(b, b.merge("SELECTED", pairs, resolves=first)) and "GOAL_MERGED_TWICE" in b.codes()
+
+
+def test_a_call_has_one_late_result():
+    b = Build()
+    x = b.branch()
+    first = b.step(x, ok=False, status="INTERRUPTED")
+    b.step(x, late_result_of=first)
+    b.outcome(x, "USED")
+    second = b.get(b.step(x, late_result_of=first))
+    assert b.codes() == ["LATE_RESULT_TWICE"]
+    b.nodes.remove(second)
+    with pytest.raises(Layer3GovernanceError):
+        refuse_out_of_place(b.record(), second)
 
 
 def test_an_interrupted_erasure_can_be_told_from_lost_content():

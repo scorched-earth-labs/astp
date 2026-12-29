@@ -161,24 +161,36 @@ def accounted_for(r: ShapeRecord, goal_id: UUID) -> Tuple[bool, List[str]]:
     return not why, why
 
 
+def _on(r: ShapeRecord, s: ExecutionNodeV4) -> Optional[UUID]:
+    """The branch a step is on, directly or because one claimed it afterwards."""
+    return s.branch_id or next((b.node_id for b in r.branches.values() if s.node_id in b.covers_steps), None)
+
+
 def succeeded_on_retry(r: ShapeRecord) -> List[Tuple[UUID, UUID]]:
     """(step, retry) where the same input succeeded on retry, on the same branch.
     It names no cause: a retry on another branch may have used another method."""
-    covered = {s: b.node_id for b in r.branches.values() for s in b.covers_steps}
-    on = lambda s: s.branch_id or covered.get(s.node_id)
     return [(s.retry_of, s.node_id) for s in r.steps.values()
             if s.status is ExecutionStatus.COMPLETED and s.retry_of in r.steps
             and r.steps[s.retry_of].status is not ExecutionStatus.COMPLETED
-            and on(s) is not None and on(s) == on(r.steps[s.retry_of])
+            and _on(r, s) is not None and _on(r, s) == _on(r, r.steps[s.retry_of])
             and same_content(s.input_state, r.steps[s.retry_of].input_state)]
 
 
 def refuse_out_of_place(r: ShapeRecord, node: Layer3Node) -> None:
     """What a writer refuses because of what is already stored: a second outcome,
-    a step or workflow claimed twice, and a branch on a merged goal. A verifier
-    that finds one in a record reports it."""
+    a step or workflow claimed twice, a branch on a merged goal, a second merge
+    that settles nothing, and a second late result for one call. A verifier that
+    finds one in a record reports it."""
     if isinstance(node, BranchOutcome) and r.outcome_of(node.branch_id) is not None:
         raise Layer3GovernanceError("a branch has one outcome")
+    if isinstance(node, ExecutionMerge) and any(m.goal_id == node.goal_id for m in r.merges.values()):
+        first = r.merges.get(node.resolves) if node.resolves is not None else None
+        if (first is None or first.goal_id != node.goal_id or first.resolution is not MergeResolution.UNRESOLVED
+                or any(m.resolves == first.node_id for m in r.merges.values())):
+            raise Layer3GovernanceError("a goal has one merge, and one more may settle an UNRESOLVED one")
+    if isinstance(node, ExecutionNodeV4) and node.late_result_of is not None:
+        if any(s.late_result_of == node.late_result_of for s in r.steps.values()):
+            raise Layer3GovernanceError("a call has one late result")
     if isinstance(node, ExecutionBranch):
         if any(m.goal_id == node.goal_id for m in r.merges.values()):
             raise Layer3GovernanceError("the goal already has a merge")
@@ -356,13 +368,18 @@ def _reference_findings(r: ShapeRecord) -> List[Finding]:
     for s in r.steps.values():
         if s.retry_of is not None:
             first = r.steps.get(s.retry_of)
-            if first is None or first.workflow_id != s.workflow_id or first.status is ExecutionStatus.COMPLETED:
+            if (first is None or first.workflow_id != s.workflow_id or first.status is ExecutionStatus.COMPLETED
+                    or None not in (_on(r, s), _on(r, first)) and _on(r, s) != _on(r, first)):
                 out.append(Finding("RETRY_INVALID", s.node_id))
+            elif same_content(s.input_state, first.input_state) is False:
+                out.append(Finding("RETRY_WITH_DIFFERENT_INPUT", s.node_id))
         if s.late_result_of is not None:
             first = r.steps.get(s.late_result_of)
             if (first is None or (first.workflow_id, first.branch_id) != (s.workflow_id, s.branch_id)
                     or first.status is not ExecutionStatus.INTERRUPTED):
                 out.append(Finding("LATE_RESULT_INVALID", s.node_id))
+            elif any(o.late_result_of == s.late_result_of and o.node_id != s.node_id for o in r.steps.values()):
+                out.append(Finding("LATE_RESULT_TWICE", s.node_id))
     for b in r.branches.values():
         if b.origin is BranchOrigin.ADDED and b.trigger is None:
             out.append(Finding("ADDED_WITH_NO_TRIGGER", b.node_id))
@@ -373,7 +390,8 @@ def _reference_findings(r: ShapeRecord) -> List[Finding]:
     for w in r.workflows.values():
         if w.serves_branch is not None:
             b = r.branches.get(w.serves_branch.branch_id)
-            if b is not None and compute_layer3_content_hash_v4(b) != w.serves_branch.content_hash:
+            if b is not None and (b.episode_id != w.serves_branch.episode_id
+                                  or compute_layer3_content_hash_v4(b) != w.serves_branch.content_hash):
                 out.append(Finding("SERVED_BRANCH_MISMATCH", w.node_id))
     for n in [*r.branches.values(), *r.outcomes.values(), *r.merges.values()]:
         subject = r.steps.get(n.trigger.subject) if n.trigger else None

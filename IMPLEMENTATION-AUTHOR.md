@@ -112,7 +112,7 @@ Write the intent before the first store write, with the hashes §12.6 names. The
 
 ## 10. Human gates
 
-Raise with `raise_gate` and conclude with `resolve_gate`. Each text gets its own salt. Sign `context_hash` when the gate is raised and `resolution_hash` when it is concluded, with at least one post-quantum signature on each phase that is signed. A gate raised before 8.0.0 keeps its version 2 hashes, even if it is resolved later.
+Raise with `raise_gate` and conclude with `resolve_gate`. Each text gets its own salt. Sign `context_hash` when the gate is raised and `resolution_hash` when it is concluded, with at least one post-quantum signature on each phase that is signed. A gate raised before 8.0.0 keeps its version 2 hashes, even if it is resolved later. Erase from one with `erase_older_gate_field`, which stores the hash of that phase before clearing the field, and take its member hash from `older_gate_member`.
 
 The text can be erased once the gate is concluded. The decision, its time and its signatures stay.
 

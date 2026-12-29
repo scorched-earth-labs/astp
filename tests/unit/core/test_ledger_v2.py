@@ -177,6 +177,17 @@ def test_erased_in_the_meantime():
     assert recovery_action(declared_hash=A, found_hash=None, operation="CONTENT_ERASE") == "failed_unresolved"      # never "did not happen"
 
 
+def test_an_interrupted_erasure_is_resumed():
+    erase = dict(declared_hash=A, operation="CONTENT_ERASE", erasure_fields_stored=True)
+    # its tombstone can be reproduced and its carrier refused by G-1: that is not "did not happen"
+    for more in ({}, dict(reproduced_hash=A), dict(reproduced_hash=A, checks_pass=False)):
+        assert recovery_action(**erase, found_hash=None, **more) == "resume_erasure"
+    assert recovery_action(**erase, found_hash=A, subject_erased=True) == "finish_remaining_stores"
+    # it waits for its carrier: back to PENDING, and found again by a later scan
+    waiting = entry("PENDING", recovery_started_at=T)
+    assert candidate(waiting, 2) and verifier_conclusion(waiting, at=T) == "attempted_outcome_unknown"
+
+
 def test_an_entry_from_before_8_0_0_has_its_own_test():
     ask = lambda done, hours=2, **kw: is_older_recovery_candidate(completed_at=done, initiated_at=T, tier=1, now=T + timedelta(hours=hours),
                                                                   window=WINDOW, **kw)
