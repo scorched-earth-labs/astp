@@ -1300,9 +1300,10 @@ annotation, never a re-seal (a re-seal would itself be a post-closure mutation).
 | Already sealed | Its own, permanently. Nothing is re-sealed. |
 | Unsealed | 4. Leaves of older Segments are computed as §5.2.3 says. |
 | Unsealed, with an older Segment that has no stored author | 3 |
-| Unsealed, with an identifier that is not a UUID | 1 (G-40) |
+| Unsealed, created before 8.0.0, with an identifier that is not a UUID | 1 (G-40) |
+| Unsealed, holding a structural node written before 8.0.0 that cannot be a manifest member: a spine-state field that is not a hash (§5.7.1), or a concluded gate stored without the fields its hash needs (§4.6) | 1 |
 
-No other Episode is sealed under an earlier version.
+Where more than one row applies, the last one decides. An Episode in the last two rows takes no further Segments or structural nodes under 8.0.0, because version 1 would leave what they add uncommitted. The implementation MUST report why an Episode was sealed under version 1 or 3. No other Episode is sealed under an earlier version.
 
 ## 6. Governance Rules
 
@@ -1407,7 +1408,7 @@ An episode with any HITLEventNode in `INVOKED` status (for blocking gate types: 
 
 **Late seal.** A seal MAY be established at any time at or after close. `closed_at` records when the Episode was closed; `sealed_at` records when fixity was computed and is never back-dated; `sealed_at ≥ closed_at` is the only ordering constraint. A non-zero gap is valid and carries no adverse inference: the record was fixed later, and says so. An Episode closed with no Segments and no Signals is closed and unsealed, with nothing to fix.
 
-**Episode identifiers.** An Episode identifier that is not a UUID MUST be refused where Episodes are created (§4.1). An Episode created under an earlier version with a non-UUID identifier is a well-formed `spine_algorithm_version` 1 Episode — version 1 hashes the identifier as text — and is sealed under version 1; it cannot be sealed under version 2 (§5.7). An implementation that holds such an Episode MUST seal it under version 1 before it closes the write boundary, because closing it first would strand the Episode unsealable.
+**Episode identifiers.** An Episode identifier that is not a UUID MUST be refused where Episodes are created (§4.1). An Episode created under an earlier version with a non-UUID identifier is a well-formed `spine_algorithm_version` 1 Episode — version 1 hashes the identifier as text — and is sealed under version 1; it cannot be sealed under version 2 or any later version (§5.7). An implementation that holds such an Episode MUST seal it under version 1 before it closes the write boundary, because closing it first would strand the Episode unsealable.
 
 ### G-41: Capture Posture and Undeclared Gaps (6.0.0)
 
@@ -3731,7 +3732,7 @@ SkillInvocation {
 
 #### §7 Cross-Layer References
 
-All Layer 3 → Layer 1/2 references are by `node_id` (UUID). No Layer 3 field is embedded by value in any Layer 1/2 hash. The seven edges introduced by this amendment are:
+All Layer 3 → Layer 1/2 references are by `node_id` (UUID). No Layer 3 field is embedded by value in any Layer 1/2 hash. The seven edges of `3.0.0` are:
 
 | Edge | From | To | Cardinality | Required? | Purpose |
 |------|------|-----|-------------|-----------|---------|
@@ -3891,7 +3892,7 @@ This amendment slots into the conformance taxonomy established by Amendment v2.0
 
 | Tier | What Layer 3 covers at this tier | Required? |
 |------|----------------------------------|-----------|
-| **Wire** | Node schemas (§4–§6), edge names (§7), hash preimage rules (§8), immutability invariants (§9), state machine (§10), audit event types and required fields (§11), CIA sole-writer enforcement (§3) | **REQUIRED** |
+| **Wire** | Node schemas (§4–§6 and, for the types an implementation writes, §15 and §16), content commitments and their erasure (§14), the times and declarations of §18, the failure fields of §19, edge names (§7), hash preimage rules (§8), immutability invariants (§9), state machine (§10), audit event types and required fields (§11), CIA sole-writer enforcement (§3) | **REQUIRED** |
 | **State** | Status transition semantics, retry-by-new-node, distinction between the two `INTERRUPTED` states | **REQUIRED** |
 | **Behavioral** | Hash byte-form choice (Form A / Form B / other), `skill_id` and `skill_source` vocabularies, CIA enforcement mechanism, audit-chain chain-key choice, edge storage representation, denormalization choices | **NOT REQUIRED** — but the audit-the-decision pattern applies: the choice MUST be documented in the `ConformanceDeclaration`. |
 

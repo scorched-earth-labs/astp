@@ -14,6 +14,7 @@ All notable changes to ASTP (the AI State Tree Protocol). Version numbering foll
 - **§12.5 to §12.9 Ledger:** entry fields, pre and post state, the status `NOT_PERFORMED`, recovery, the provisional window and gap records.
 - **§21 Part V, Layer 3 `4.0.0`:** goals, branches, forks, outcomes and merges; erasable content; defined times and what may be concluded from them; failed work with its causes.
 - **§9.2:** the Segment excerpt.
+- **New companions:** [`CONFORMANCE-AUTHOR.md`](./CONFORMANCE-AUTHOR.md), [`CONFORMANCE-LEDGER.md`](./CONFORMANCE-LEDGER.md) and [`IMPLEMENTATION-AUTHOR.md`](./IMPLEMENTATION-AUTHOR.md).
 
 ### Changed
 - **§4.9 Erasure** is one resumable operation for context entries, authors, components, Segment content and gate text, witnessed by `ERASURE_TOMBSTONE:v2:` and ledgered as `CONTENT_ERASE`. In an Episode that still takes Segments, a Segment carries the tombstone.
@@ -24,6 +25,9 @@ All notable changes to ASTP (the AI State Tree Protocol). Version numbering foll
 - **§16.2.1:** key derivation version 3 includes the signature scheme.
 - **§19.3:** `target_merkle_root_post` and "the spine tip" are described as what they are.
 - **§21:** `PRECEDES` has no default label, and `SkillInvocation.invoked_at` may be NULL.
+- **G-40 and §5.8.2:** an Episode whose identifier is not a UUID cannot be sealed under version 2 *or any later version*. An unsealed Episode that no later version can seal, because of its identifier or because of a structural node written before 8.0.0, is sealed under version 1, and the reason is reported.
+- **`PROTOCOL-CONFORMANCE.md` 1.2.0-draft:** the author surface, the codicil chain and the full ledger are Core; sealing is under version 4; a claim states more (§8). Its two deferred items stay deferred.
+- **Companions revised:** `CONFORMANCE-TRUST.md` 3.0.0-draft (schemes, G-11, human gates, renewal; the second vector published as `KH-006` is now `KH-007`), `CONFORMANCE-LAYER3.md` 2.0.0-draft (`4.0.0` field lists; content, shape and time vectors), `CONFORMANCE-CONTEXT.md` 1.1.0-draft (CM-006 only), `CONFORMANCE-REPRODUCIBILITY.md` 1.4.0-draft (pointers only), `IMPLEMENTATION-PHASE3.md` 3.0.0-draft and `IMPLEMENTATION-CONTEXT.md` 1.1.0-draft (§5).
 
 ### Reference package (`astp` 4.0.0.dev0)
 - The 8.0.0 constructions and operations are implemented beside the released ones. Existing functions keep their 7.x defaults until ratification.

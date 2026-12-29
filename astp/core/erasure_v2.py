@@ -123,7 +123,7 @@ def _start(store: RecordStoreV8, vault: Vault, job_id: UUID, episode_id: UUID, e
     job = ErasureJob(job_id=job_id, episode_id=episode_id, eraser=erased_by, refs=refs, tombstone=ErasureTombstoneV2(
         tombstone_id=job_id, episode_id=episode_id, erased_by_commitment=commitment, erased_by_salt_id=salt_id, **target, **fields))
     intent = LedgerEntry(intent_id=job_id, operation="CONTENT_ERASE", episode_id=episode_id, subject_id=str(job_id),
-                         stores_involved=["content", "authoritative_structural"], pre_state_hash=target["target_hash"],
+                         stores_involved=["durable_content", "authoritative_structural"], pre_state_hash=target["target_hash"],
                          post_state_hash=compute_erasure_tombstone_hash_v2(job.tombstone), initiated_at=fields["erased_at"])
     if not store.start_job(job, intent, author):
         raise ErasureRefused("the author wrote again while the erasure was being prepared; try again")
