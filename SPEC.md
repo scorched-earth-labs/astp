@@ -1010,7 +1010,7 @@ Where a 5.0.0 construction's preimage contains a JSON document — an audit reco
 
 #### 5.1.3 Domain prefix registry
 
-Each construction has exactly one prefix, used by no other construction, none a prefix of another. 5.0.0: `LEAF_HASH:v2:` · `TREE_LEAF:v2:` · `TREE_NODE:v2:` · `SIGNAL_MANIFEST:v2:` · `EXCLUSION:v2:` · `STRUCTURAL_MANIFEST:v1:` · `EPISODE_ROOT:v2:` · `BRANCH_POINT:v2:` · `BRANCH_TERMINUS:v2:` · `FORK_POINT:v2:` · `DEPARTURE_FORK_POINT:v2:` · `FORK_RETURN:v2:` · `MERGE_POINT:v2:` · `HITL_CONTEXT:v2:` · `HITL_RESOLUTION:v2:` · `HITL_NODE:v2:` · `AUDIT_RECORD:v2:` · `ASIDE:v2:` · `ASIDE_TERMINUS:v2:` · `SOLILOQUY:v2:` · `DELIBERATION_CHAIN:v2:` · `SOLILOQUY_CONCLUSION:v2:` · `LINK_SIGNAL:v2:` · `EPISODE_LINK:v2:` · `WITNESS_COMMITMENT:v2:` · `ANCHOR_COMMITMENT:v2:`. 6.0.0: `CONTEXT_ENTRY:v1:` · `CONTEXT_CONTENT:v1:` · `CONTEXT_CONTENT_SALTED:v1:` · `CONTEXT_MANIFEST:v1:` · `EPISODE_ROOT:v3:` · `ERASURE_TOMBSTONE:v1:`. 8.0.0: `LEAF_HASH:v3:` · `AUTHOR_COMMITMENT:v1:` · `AUTHOR_COMMITMENT_SALTED:v1:` · `COMMITMENT_SALT_ID:v1:` · `REASONER_COMPONENT:v1:` · `REASONER_COMPONENT_SALTED:v1:` · `REASONER_COMPONENT_ENTRY:v1:` · `REASONER_DESCRIPTOR:v1:` · `REASONER_STATEMENT:v1:` · `CODICIL:v1:` · `CODICIL_ADOPTION:v1:` · `ERASURE_TOMBSTONE:v2:` · `EXCLUSION:v3:` · `WEIGHTS_FILE_SET:v1:` · `EXECUTION_EVIDENCE_ENTRY:v1:` · `EXECUTION_EVIDENCE:v1:` · `LAYER3_CONTENT:v1:` · `LAYER3_CONTENT_SALTED:v1:` · `LAYER3_METHOD_KEY:v1:` · `SIGNATURE_ENTRY:v1:` · `HITL_NODE:v3:` · `HITL_CONTEXT:v3:` · `HITL_RESOLUTION:v3:` · `HITL_TEXT:v1:` · `SIGNATURE_RENEWAL:v1:` · `SIGNATURE_RENEWAL_BATCH:v1:`. The 4.x prefixes (`LEAF:`, `NODE:`, `SIGNAL_MANIFEST:v1:`, `EXCLUSION:v1:`, `AUDIT:`, `ASIDE:`, `SOLILOQUY_PLACEHOLDER:`, `SOLILOQUY_FULL:`, `DELIBERATION_CHAIN:`, `SOLILOQUY_CONCLUSION:`, …) remain the prefixes of the 4.x constructions and are never reused. `FINGERPRINT:` is retired with no successor (§19.5).
+Each construction has exactly one prefix, used by no other construction. No prefix introduced from 5.0.0 onward is a prefix of another. 5.0.0: `LEAF_HASH:v2:` · `TREE_LEAF:v2:` · `TREE_NODE:v2:` · `SIGNAL_MANIFEST:v2:` · `EXCLUSION:v2:` · `STRUCTURAL_MANIFEST:v1:` · `EPISODE_ROOT:v2:` · `BRANCH_POINT:v2:` · `BRANCH_TERMINUS:v2:` · `FORK_POINT:v2:` · `DEPARTURE_FORK_POINT:v2:` · `FORK_RETURN:v2:` · `MERGE_POINT:v2:` · `HITL_CONTEXT:v2:` · `HITL_RESOLUTION:v2:` · `HITL_NODE:v2:` · `AUDIT_RECORD:v2:` · `ASIDE:v2:` · `ASIDE_TERMINUS:v2:` · `SOLILOQUY:v2:` · `DELIBERATION_CHAIN:v2:` · `SOLILOQUY_CONCLUSION:v2:` · `LINK_SIGNAL:v2:` · `EPISODE_LINK:v2:` · `WITNESS_COMMITMENT:v2:` · `ANCHOR_COMMITMENT:v2:`. 6.0.0: `CONTEXT_ENTRY:v1:` · `CONTEXT_CONTENT:v1:` · `CONTEXT_CONTENT_SALTED:v1:` · `CONTEXT_MANIFEST:v1:` · `EPISODE_ROOT:v3:` · `ERASURE_TOMBSTONE:v1:`. 8.0.0: `LEAF_HASH:v3:` · `AUTHOR_COMMITMENT:v1:` · `AUTHOR_COMMITMENT_SALTED:v1:` · `COMMITMENT_SALT_ID:v1:` · `REASONER_COMPONENT:v1:` · `REASONER_COMPONENT_SALTED:v1:` · `REASONER_COMPONENT_ENTRY:v1:` · `REASONER_DESCRIPTOR:v1:` · `REASONER_STATEMENT:v1:` · `CODICIL:v1:` · `CODICIL_ADOPTION:v1:` · `ERASURE_TOMBSTONE:v2:` · `EXCLUSION:v3:` · `WEIGHTS_FILE_SET:v1:` · `EXECUTION_EVIDENCE_ENTRY:v1:` · `EXECUTION_EVIDENCE:v1:` · `LAYER3_CONTENT:v1:` · `LAYER3_CONTENT_SALTED:v1:` · `LAYER3_METHOD_KEY:v1:` · `SIGNATURE_ENTRY:v1:` · `HITL_NODE:v3:` · `HITL_CONTEXT:v3:` · `HITL_RESOLUTION:v3:` · `HITL_TEXT:v1:` · `SIGNATURE_RENEWAL:v1:` · `SIGNATURE_RENEWAL_BATCH:v1:`. The 4.x prefixes (`LEAF:`, `NODE:`, `SIGNAL_MANIFEST:v1:`, `EXCLUSION:v1:`, `AUDIT:`, `ASIDE:`, `SOLILOQUY_PLACEHOLDER:`, `SOLILOQUY_FULL:`, `DELIBERATION_CHAIN:`, `SOLILOQUY_CONCLUSION:`, …) remain the prefixes of the 4.x constructions and are never reused; some of them begin a later prefix (`ASIDE:` and `ASIDE:v2:`). A version 4 seal uses `EPISODE_ROOT:v3:` (§5.8). The content hash of a Layer 3 node has no prefix here, because its byte form is the implementation's (§21 §8). `FINGERPRINT:` is retired with no successor (§19.5).
 
 ### 5.2 Position-Binding Leaf Hash
 
@@ -1722,7 +1722,7 @@ Retrieval audit records enable post-hoc analysis: which agents read what content
 
 ### 12.3 Ephemeral Coordinator TTL Policy
 
-Every coordinator key MUST carry an explicit TTL. Keys without a TTL policy entry are a governance violation. Alternative coordinator implementations MUST define equivalent TTL policies.
+Every coordinator key MUST carry an explicit TTL. Keys without a TTL policy entry are a governance violation. Alternative coordinator implementations MUST define equivalent TTL policies. A ledger entry's key MUST NOT expire before the entry is in the authoritative store (§12.8).
 
 ### 12.4 Ledgered Operations
 
@@ -2178,7 +2178,7 @@ The protocol defines an abstract interface. Implementations provide a concrete a
 AnchorReceipt {
   log_id:             string    (identifies the transparency log)
   log_entry_id:       string    (log-specific entry identifier)
-  commitment_hash:    string    (SHA3-256 of AnchorCommitment)
+  commitment_hash:    string    (the anchor_commitment of §16.3.2; for a receipt issued under 4.x, that of its AnchorCommitment)
   log_timestamp:      datetime  (timestamp assigned by the log)
   inclusion_proof:    bytes?    (log's own inclusion proof)
   submitted_at:       datetime
@@ -2569,7 +2569,7 @@ Created by `execute_merge()` on the target spine. Carries three Merkle
 roots: `source_merkle_root` (branch state at merge),
 `target_merkle_root_pre` (spine before merge), `target_merkle_root_post`
 (derived from the two pre-merge roots and the resolutions; it is not a spine
-root — §19.7, known limitation 1). Domain prefix: `MERGE_POINT:`
+root — §19.7, known limitation 1). Domain prefix: `MERGE_POINT:v2:`
 binds all three roots into the content hash.
 
 **G-22.** `merge_summary` non-empty. The synthesis is the audit trail.
@@ -2612,7 +2612,7 @@ single **directional departure**: one topic diverges into a new Episode while th
 originating Episode *continues* uninterrupted. There are no siblings and no
 resolve/promote/discard — a departure fork, if not abandoned, *is* an Episode
 ("fork is a verb, not a noun"). Created by `create_departure_fork()`.
-Domain prefix: `DEPARTURE_FORK_POINT:`.
+Domain prefix: `DEPARTURE_FORK_POINT:v2:`.
 
 `create_departure_fork()` writes atomically: the new fork Episode (status ACTIVE,
 carrying the immutable fork provenance of §19.3.6), a single
@@ -2649,7 +2649,9 @@ non-event: no node, no declaration.
 **Formal return.** `declare_fork_return()` (authority: the originating agent) writes
 a `ForkReturnNode` to the *originating* spine (`FORK_RETURN` edge) plus a
 `RETURNED_FROM` edge to the fork Episode, and a `DEPARTURE_FORK_RETURNED` audit.
-Domain prefix: `FORK_RETURN:`. A fork return is **declarative** — the origin asserts
+`fork_final_spine_tip_hash` is the
+`record_hash` of the fork Episode's latest audit record (§8.1) when the return is
+declared. Domain prefix: `FORK_RETURN:v2:`. A fork return is **declarative** — the origin asserts
 incorporation across two independent spines — never the branch's *structural*
 merge; integration content is written as subsequent origin-spine segments.
 `return_type ∈ {INCORPORATED, ACKNOWLEDGED, SUPERSEDED}`.
