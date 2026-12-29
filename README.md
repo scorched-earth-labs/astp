@@ -193,8 +193,9 @@ Protocol amendments are ratified in a designated Episode of Record and reference
 | `SPEC.md` 6.0.2 as a whole document, with `PROTOCOL-CONFORMANCE.md` 1.0.1 | `46490010-e8a7-4d79-8092-a1a82de3c93f` | 2026-10-01 (3) | [`RATIFICATION-SPEC-6.0.2.md`](https://github.com/scorched-earth-labs/astp/blob/main/docs/RATIFICATION-SPEC-6.0.2.md) |
 | `PATENTS.md` 1.0.0 | `df3434bd-6936-441c-a896-254149f2bd48` | 2026-10-01 (3) | [`RATIFICATION-PATENTS-1.0.0.md`](https://github.com/scorched-earth-labs/astp/blob/main/docs/RATIFICATION-PATENTS-1.0.0.md) |
 | `SPEC.md` 7.0.0 as a whole document, with `PROTOCOL-CONFORMANCE.md` 1.1.0 and `PATENTS.md` 1.1.0 | `a2aa7ef2-8775-4ad7-964e-9678f712796b` | 2026-10-20 (3) | [`RATIFICATION-7.0.0.md`](https://github.com/scorched-earth-labs/astp/blob/main/docs/RATIFICATION-7.0.0.md) |
+| `SPEC.md` 8.0.0 as a whole document, with `PROTOCOL-CONFORMANCE.md` 1.2.0 and `PATENTS.md` 1.2.0 | `26626abd-8932-4a29-b60b-281bcb99be57` | 2026-12-29 (3) | [`RATIFICATION-8.0.0.md`](https://github.com/scorched-earth-labs/astp/blob/main/docs/RATIFICATION-8.0.0.md) |
 
-The 6.0.2 and 7.0.0 records ratify `SPEC.md` by the digest `PATENTS.md` §4.1 pledges against. Exported proofs of record for all seven — files a third party verifies with this package alone (`python -m astp.core.proof_of_record verify <file>`) — are published under [`docs/proofs/`](https://github.com/scorched-earth-labs/astp/tree/main/docs/proofs/).
+The 6.0.2, 7.0.0 and 8.0.0 records ratify `SPEC.md` by the digest `PATENTS.md` §4.1 pledges against. Exported proofs of record for all eight — files a third party verifies with this package alone (`python -m astp.core.proof_of_record verify <file>`) — are published under [`docs/proofs/`](https://github.com/scorched-earth-labs/astp/tree/main/docs/proofs/).
 
 Two earlier amendments predate this practice. As of the **v3.2.1 integration pass** both are folded into the SPEC body; their documents are retained for provenance only and are no longer normative. They keep their authoring numerals; the canonical SPEC version per [`VERSIONING.md`](https://github.com/scorched-earth-labs/astp/blob/main/VERSIONING.md) is shown alongside.
 

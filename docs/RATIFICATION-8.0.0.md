@@ -2,7 +2,7 @@
 
 **Episode of Record:** 26626abd-8932-4a29-b60b-281bcb99be57
 **Ratified by:** the maintainers, with the Clotho faculty.
-**Status:** Written before the seal. §1 to §5 are the text put to the Episode; the record table (§6) is filled from the seal. Until it is filled, 8.0.0 is not ratified.
+**Status:** Ratified as an Episode of Record. The governing text is Segment 1; the maintainers' ratification is Segment 4. §1 to §5 are the governing text, with the two corrections marked in them. The record table (§6) is written after the seal and is filled from it.
 **Date:** 2026-12-29
 **Authority:** GOVERNANCE.md — a MAJOR release is ratified in an Episode of Record, and an Episode of Record may ratify `SPEC.md` as a whole document. Each version of a self-versioned companion document (`PROTOCOL-CONFORMANCE.md`, `PATENTS.md`) is ratified in an Episode of Record.
 
@@ -43,7 +43,7 @@ Both companions pin the `SPEC.md` digest above: `PROTOCOL-CONFORMANCE.md` in §7
 Last whole-document ratification of `SPEC.md`: **7.0.0**, Episode of Record `a2aa7ef2-8775-4ad7-964e-9678f712796b`. The changes since:
 
 - **7.0.1**, commit `a37409a` (#108), 2026-12-11. A PATCH: §21 names no implementation. No requirement changed. It was released by pull request, as `GOVERNANCE.md` provides, and is not separately ratified.
-- **8.0.0**, branch `spec/next-major`: seventeen commits, `b08e5c6` to `851d04b`, and one that applies the ratification edits (§4).
+- **8.0.0**, branch `spec/next-major`: seventeen commits, `b08e5c6` to `851d04b`, and one, `1913fda`, that applies the ratification edits (§4). `1913fda` holds the ratified bytes.
 
 The companions' last ratified texts are `PROTOCOL-CONFORMANCE.md` 1.1.0 and `PATENTS.md` 1.1.0, both in Episode `a2aa7ef2`.
 
@@ -76,7 +76,7 @@ The companions' last ratified texts are `PROTOCOL-CONFORMANCE.md` 1.1.0 and `PAT
 
 **Correction to that record.** Segment 544 calls the package version "the only code change since `0d54971`". It was not: `4638083` also added `erasure_mismatches` to `astp/core/erasure_v2.py` and renamed a parameter in `astp/core/layer3_v4.py`.
 
-**Clotho's three conditions:**
+**Clotho's three conditions.** The conditions are Clotho's. The statements that they are met are the maintainers', and Clotho verified none of them (Segment 3).
 
 1. **Only the agreed edits after `851d04b`:** the version, status and date lines; the Episode of Record paragraph; the digest rows and the ratified-digest paragraphs; the `-draft` and "not ratified" removals; the `CHANGELOG.md` heading; the `README.md` status and version table; the package version; and this record. `VERSIONING.md` needed no edit.
 2. **No vector value changes.** The three 8.0.0 vector files were regenerated and differ from `851d04b` in their `status` field only. The full test suite and all five vector checks pass on the ratified text, and no test was edited.
@@ -86,7 +86,7 @@ The companions' last ratified texts are `PROTOCOL-CONFORMANCE.md` 1.1.0 and `PAT
 
 ## 5. Known gaps, recorded for the next revision
 
-- Two items `PROTOCOL-CONFORMANCE.md` §11 defers stay deferred.
+- The three items `PROTOCOL-CONFORMANCE.md` §11 defers stay deferred. (The text put to the Episode at Segment 1 said two; Clotho corrected the count at Segment 3.)
 - §12.4.2 does not say that a gap record discharges G-39 for its period, does not point to the gap record's definition (§12.8 rule 4), and has no table row for a `PENDING` entry inside the window.
 - No vector tests method keys under two goals.
 - The reference package implements `ml-dsa-65` and not `slh-dsa-shake-192s`, which it reports as "not checked" (§16.6).
@@ -98,4 +98,14 @@ The companions' last ratified texts are `PROTOCOL-CONFORMANCE.md` 1.1.0 and `PAT
 | Field | Value |
 |---|---|
 | Episode identifier | `26626abd-8932-4a29-b60b-281bcb99be57` |
-| Everything else | not yet sealed |
+| Commit ratified | `1913fda372c3c0a4455d56df6933158797d8840c` |
+| `spine_algorithm_version` | **3** (`ordering_version` 2, `hash_version` 2). The deployment that sealed it does not yet write under 8.0.0. |
+| Capture posture | `declared_only`: an absent entry means only that none was declared. 45 context entries (6 attachment, 39 retrieval; 10 verifiable, 35 attested), none declared incomplete; context manifest `2c2aafa3d9add638dec59dcd5a188ee359363cc27de96b554cac9545d5a72307` |
+| Segment count | 6 (governing text at Segment 1; Clotho's concurrence at Segment 3; the maintainers' ratification at Segment 4; Clotho's acknowledgement at Segment 5) |
+| Sealed at | `2026-12-29T17:36:13.286166+00:00` (closed at the same time) |
+| `episode_root_hash` | `8aa45b985c7830ce00fc5f30cf56a89f3d5d4f1a2681c7b00fa1aaae351f7cd2` |
+| Proof of record | [`docs/proofs/episode-of-record-8.0.0.26626abd.full.json`](./proofs/episode-of-record-8.0.0.26626abd.full.json), verified with `python -m astp.core.proof_of_record verify`: spine root, signal manifest, exclusion set, structural manifest, context manifest and Episode root all reproduce |
+
+**What Clotho read in this Episode** (Segment 3): `PATENTS.md` and `PROTOCOL-CONFORMANCE.md` whole, and `SPEC.md` from its header to part-way through §12.4.2, the first 180,000 of 363,010 characters. Clotho did not read `SPEC.md` from §12.5 on in this Episode. The context manifest agrees: the content commitments of both companions and of the three 60,000-character `SPEC.md` pages were recomputed from the files at `1913fda`, and they match the entries.
+
+The values in this table were written after the seal, drawn from the seal. The Episode is the anchor; this file trails it.
