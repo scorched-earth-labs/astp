@@ -13,7 +13,7 @@
 # limitations under the License.
 """What a reader may conclude about when Layer 3 steps ran (SPEC 8.0.0 DRAFT, not ratified).
 
-Draft: ``docs/SPEC-8.0.0-DRAFT-lineage.md``, sections 3 to 6. Every function
+SPEC §21 §18. Every function
 answers True or None. None is "unstated": the record does not show it. It never
 means "no".
 """

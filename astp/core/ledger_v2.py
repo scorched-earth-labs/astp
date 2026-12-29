@@ -13,7 +13,7 @@
 # limitations under the License.
 """SPEC 8.0.0 write intent ledger rules (DRAFT, not ratified).
 
-Draft: ``docs/SPEC-8.0.0-DRAFT-ledger.md``. The entry schema and the decisions
+SPEC §12.5 to §12.9. The entry schema and the decisions
 made from it: what is a recovery candidate, who may claim one, how a recovery
 ends, and what a verifier may conclude. No I/O; ``astp.core.wil`` is unchanged.
 """

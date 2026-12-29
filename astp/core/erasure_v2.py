@@ -13,8 +13,7 @@
 # limitations under the License.
 """Author assignment and erasure as whole operations (SPEC 8.0.0 DRAFT, not ratified).
 
-Drafts: ``docs/SPEC-8.0.0-DRAFT-seal.md`` section 3 and
-``docs/SPEC-8.0.0-DRAFT-codicil.md`` sections 5, 6 and 8.
+SPEC §5.2.3 and §4.9.
 
 An erasure can stop at any point: a crash, a lost race, an Episode that starts
 to seal. Its fields are stored before anything is destroyed, and every later step
@@ -33,8 +32,7 @@ from astp.core.codicil_v1 import (
     ChainedCodicil, ErasureTombstoneV2, compute_codicil_adoption_hash_v1, compute_codicil_hash_v1, compute_erasure_tombstone_hash_v2,
     verify_codicil_chain)
 from astp.core.ledger_v2 import LedgerEntry
-from astp.core.seal_v4 import SALT_LENGTH, compute_author_commitment_v1, compute_salt_id_v1
-from astp.protocol.leaf_hash import compute_leaf_hash_v3
+from astp.core.seal_v4 import SALT_LENGTH, compute_author_commitment_v1, compute_salt_id_v1, segment_leaf_hash_v3
 
 DONE, PENDING = "done", "pending"
 SCHEMA_VERSION = "8.0.0"
@@ -94,7 +92,7 @@ def assign_older_authors(store: RecordStoreV8, vault: Vault, episode_id: UUID, *
         return
     if store.episode(episode_id)[1] is not None:
         raise ErasureRefused("a sealed Episode is never assigned")
-    older = [s for s in store.segments(episode_id) if s.author_commitment is None]
+    older = [s for s in store.segment_rows(episode_id) if s.author_commitment is None]
     if any(not s.authored_by for s in older):
         raise NoStoredAuthor(f"Episode {episode_id} has a Segment with no stored author")
     drawn = {author: _draw(vault) for author in {s.authored_by for s in older}}
@@ -144,7 +142,7 @@ def erase_author(store: RecordStoreV8, vault: Vault, *, job_id: UUID, episode_id
 
         def describe():
             salt_id = store.author_salt(episode_id, author)
-            mine = [s.node_id for s in store.segments(episode_id)
+            mine = [s.node_id for s in store.segment_rows(episode_id)
                     if (s.author_salt_id == salt_id if s.author_salt_id is not None else s.authored_by == author)]
             if not mine and salt_id is None:
                 raise ErasureRefused("this Episode holds nothing by that author")
@@ -192,16 +190,14 @@ def run_erasure(store: RecordStoreV8, vault: Vault, job_id: UUID, *, now: dateti
 
 def _written(store: RecordStoreV8, job: ErasureJob, record_id: UUID) -> Optional[str]:
     """The hash of a record this job writes, if it is in the store."""
-    for s in store.segments(job.episode_id):
+    for s in store.segment_rows(job.episode_id):
         if s.node_id == record_id:
             return _leaf(s)
     return next((r.codicil.codicil_hash for r in store.chain(job.episode_id) if r.codicil.codicil_id == record_id), None)
 
 
 def _leaf(s: SegmentRow) -> str:
-    return compute_leaf_hash_v3(node_id=s.node_id, node_type=s.node_type, schema_version=s.schema_version, sequence_index=s.sequence_index,
-                                content_hash=s.content_hash, parent_node_id=s.parent_node_id, author_commitment=s.author_commitment,
-                                author_salt_id=s.author_salt_id, descriptor_hash=s.descriptor_hash, evidence_hash=s.evidence_hash)
+    return segment_leaf_hash_v3(s.seal_input())
 
 
 def _conclude(store: RecordStoreV8, entry: LedgerEntry, performed: bool, now: datetime) -> None:
@@ -228,7 +224,7 @@ def _write_tombstone(store: RecordStoreV8, vault: Vault, job: ErasureJob, now: d
         commitment, salt_id = author_commitment(store, vault, job.episode_id, job.eraser)
         who = dict(author_commitment=commitment, author_salt_id=salt_id)
     if status in SEGMENT_STATES:
-        rows = store.segments(job.episode_id)
+        rows = store.segment_rows(job.episode_id)
         last = rows[-1] if rows else None
         row = SegmentRow(node_id=job.job_id, episode_id=job.episode_id, node_type="erasure_tombstone", schema_version=SCHEMA_VERSION,
                          sequence_index=last.sequence_index + 1 if last else 0, content_hash=record_hash,
@@ -290,7 +286,7 @@ def erasure_witness(store: RecordStoreV8, episode_id: UUID, *, tombstone_id: Opt
             return "fail"
         same = compute_codicil_adoption_hash_v1([older[i] for i in listed]) == first.codicil.record_hash
         return "pass" if same else "fail"
-    if any(s.node_id == tombstone_id and s.node_type == "erasure_tombstone" and not s.ephemeral for s in store.segments(episode_id)):
+    if any(s.node_id == tombstone_id and s.node_type == "erasure_tombstone" and not s.ephemeral for s in store.segment_rows(episode_id)):
         return "pass"
     for r in chain:
         if r.codicil.codicil_id == tombstone_id and r.codicil.content_kind == "erasure_tombstone":

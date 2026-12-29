@@ -48,8 +48,9 @@ from astp.protocol.errors import MonotonicityViolation
 # selected by ``derivation_version``. Changing a string changes every key it
 # derives, so a string is never edited — a new version is added.
 
-KEY_DERIVATION_VERSION_CURRENT = 2
-KEY_DERIVATION_VERSIONS = (1, 2)
+KEY_DERIVATION_VERSION_CURRENT = 3        # for new keys: derive_*_v3 below, which also need the signature scheme
+KEY_DERIVATION_VERSIONS = (1, 2, 3)
+_ED25519_DEFAULT = 2                      # what derive_workspace_key, derive_node_key and derive_seal_key make unless told otherwise
 
 _INFO = {
     1: {"workspace": "ariadne.workspace.v1", "node": "ariadne.node.v1:{node_type}", "seal": "ariadne.seal.v1"},
@@ -57,9 +58,11 @@ _INFO = {
 }
 
 
-def derivation_info(level: str, derivation_version: int = KEY_DERIVATION_VERSION_CURRENT, *, node_type: str = "") -> bytes:
+def derivation_info(level: str, derivation_version: int = _ED25519_DEFAULT, *, node_type: str = "") -> bytes:
     """The HKDF ``info`` bytes of one level of the hierarchy under one derivation
     version — ``"workspace"``, ``"node"`` (needs ``node_type``) or ``"seal"``."""
+    if derivation_version == KEY_DERIVATION_VERSION_CURRENT:
+        raise ValueError("version 3 names the signature scheme: use the derive_*_v3 functions")
     if derivation_version not in _INFO:
         raise ValueError(f"unknown key derivation version {derivation_version!r}; known: {KEY_DERIVATION_VERSIONS}")
     return _INFO[derivation_version][level].format(node_type=node_type).encode("utf-8")
@@ -73,7 +76,7 @@ def derive_workspace_key(
     root_key_material: bytes,
     workspace_id: str,
     *,
-    derivation_version: int = KEY_DERIVATION_VERSION_CURRENT,
+    derivation_version: int = _ED25519_DEFAULT,
 ) -> bytes:
     """Derive a workspace key from root key material.
 
@@ -96,7 +99,7 @@ def derive_node_key(
     node_id: str,
     node_type: str,
     *,
-    derivation_version: int = KEY_DERIVATION_VERSION_CURRENT,
+    derivation_version: int = _ED25519_DEFAULT,
 ) -> bytes:
     """Derive a node key from a workspace key.
 
@@ -122,7 +125,7 @@ def derive_seal_key(
     node_key: bytes,
     spine_root_at_seal: str,
     *,
-    derivation_version: int = KEY_DERIVATION_VERSION_CURRENT,
+    derivation_version: int = _ED25519_DEFAULT,
 ) -> bytes:
     """Derive a seal key from a node key.
 
@@ -167,7 +170,7 @@ class NodeKeyRecord(BaseModel):
     workspace_id: str
     key_version: int
     public_key_fingerprint: str  # SHA3-256 of public key bytes
-    derivation_version: int = KEY_DERIVATION_VERSION_CURRENT  # SPEC §16.2.1; a stored record without it is 1
+    derivation_version: int      # SPEC §16.2.1. No default: a wrong one names the wrong key. A stored record without it is 1.
     derivation_path: str = ""  # Human-readable: "workspace/{wid}/node/{nid}"
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -194,11 +197,11 @@ def enforce_key_version_monotonicity(
 
 # ── derivation version 3 (SPEC 8.0.0 DRAFT, not ratified) ───────────────────
 #
-# It names the signature scheme, so one secret is never used under two. It is
-# kept apart from ``_INFO`` until ratified: the functions above still know
-# versions 1 and 2 only.
+# For every new key. It names the signature scheme, so one secret is never used
+# under two. The functions above stay on versions 1 and 2, so that upgrading the
+# package never changes a key a deployment already derives.
 
-KEY_DERIVATION_VERSION_3 = 3
+KEY_DERIVATION_VERSION_3 = KEY_DERIVATION_VERSION_CURRENT
 _SEED_LENGTH_V3 = {"ed25519": 32, "ml-dsa-65": 32, "slh-dsa-shake-192s": 72}
 
 

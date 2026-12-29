@@ -220,6 +220,7 @@ class BranchPointNode(BaseModel):
     trigger_context: TriggerType
     initiated_by: str                                # AgentID or UserID
     spine_merkle_snapshot: str                        # Merkle root at branch point
+    spine_root_version: Optional[int] = None          # construction of the snapshot (SPEC 8.0.0 §5.7.1); None reads as 2; not hashed
     content_hash: str = ""                           # Computed after creation
     parent_hash: str = ""                            # Hash of preceding spine node
     timestamp_utc: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -242,6 +243,7 @@ class BranchTerminusNode(BaseModel):
     terminus_type: BranchTerminusType
     branch_point_hash: str                           # Hash of originating BranchPoint (integrity link)
     final_merkle_root: str                           # Branch state at terminus
+    spine_root_version: Optional[int] = None         # as on BranchPointNode
     duration_ms: int = 0                             # Branch lifespan
     timestamp_utc: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     schema_version: str = ASTP_SCHEMA_VERSION
@@ -647,6 +649,8 @@ class MergePointNode(BaseModel):
     source_merkle_root: str
     target_merkle_root_pre: str
     target_merkle_root_post: str
+    source_root_version: Optional[int] = None        # each root has its own label: the Episodes may differ
+    target_root_version: Optional[int] = None
     common_ancestor_id: str
     conflict_segments: List[str] = Field(default_factory=list)
     resolution_artifacts: List[str] = Field(default_factory=list)

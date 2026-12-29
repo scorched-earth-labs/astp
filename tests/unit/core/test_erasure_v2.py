@@ -50,13 +50,13 @@ def erase(store, vault, author="ann", by="officer", job=JOB):
 
 def write(store, vault, author):
     commitment, salt_id = E.author_commitment(store, vault, EP, author)
-    n = len(store.segments(EP))
+    n = len(store.segment_rows(EP))
     return store.add_segment(SegmentRow(node_id=uuid4(), episode_id=EP, schema_version="8.0.0", sequence_index=n, content_hash="ee" * 32,
                                         authored_by=author, author_commitment=commitment, author_salt_id=salt_id))
 
 
 def leaves(store):
-    return {s.node_id: E._leaf(s) for s in store.segments(EP) if s.author_commitment}
+    return {s.node_id: E._leaf(s) for s in store.segment_rows(EP) if s.author_commitment}
 
 
 # ── assignment ──────────────────────────────────────────────────────────────
@@ -64,12 +64,12 @@ def leaves(store):
 def test_every_older_segment_is_assigned_once_under_one_salt_per_author():
     store, vault = world()
     E.assign_older_authors(store, vault, EP, agent_id="writer", session_id="s")
-    a, g, e = store.segments(EP)
+    a, g, e = store.segment_rows(EP)
     assert a.author_salt_id == e.author_salt_id != g.author_salt_id and None not in (a.author_salt_id, g.author_salt_id)
     assert a.author_commitment == compute_author_commitment_v1("ann", vault.get(f"salt/{a.author_salt_id}"))
-    before = store.segments(EP)
+    before = store.segment_rows(EP)
     E.assign_older_authors(store, vault, EP, agent_id="writer", session_id="s")
-    assert store.segments(EP) == before and len(vault.values) == 2
+    assert store.segment_rows(EP) == before and len(vault.values) == 2
     assert E.author_commitment(store, vault, EP, "ann") == (a.author_commitment, a.author_salt_id)    # new Segments use the same salt
     (audit,) = store.audit
     assert audit["human_actor"] is None and "ann" not in str(audit)
@@ -79,14 +79,14 @@ def test_a_missing_author_fails_the_assignment_as_a_whole():
     store, vault = world(authors=("ann", None))
     with pytest.raises(E.NoStoredAuthor):
         E.assign_older_authors(store, vault, EP, agent_id="writer", session_id="s")
-    assert all(s.author_commitment is None for s in store.segments(EP)) and not vault.values
+    assert all(s.author_commitment is None for s in store.segment_rows(EP)) and not vault.values
 
 
 def test_a_sealed_episode_is_never_assigned():
     store, vault = world(SEALED)
     with pytest.raises(E.ErasureRefused):
         E.assign_older_authors(store, vault, EP, agent_id="writer", session_id="s")
-    values = {s.node_id: ("aa" * 32, "bb" * 32) for s in store.segments(EP)}
+    values = {s.node_id: ("aa" * 32, "bb" * 32) for s in store.segment_rows(EP)}
     assert store.assign_authors(EP, values, {}, {}) is False            # the store refuses it too, if the seal lands in between
 
 
@@ -120,7 +120,7 @@ def test_the_writer_that_loses_the_assignment_uses_the_winner_s_values():
         return real(*args)
     store.assign_authors = beaten
     E.assign_older_authors(store, vault, EP, agent_id="writer", session_id="s")
-    assert {f"salt/{s.author_salt_id}" for s in store.segments(EP)} == set(vault.values)               # the loser's salts are gone
+    assert {f"salt/{s.author_salt_id}" for s in store.segment_rows(EP)} == set(vault.values)               # the loser's salts are gone
     assert len(store.audit) == 1
 
 
@@ -130,16 +130,16 @@ def check_erased(store, vault, before, author="ann"):
     job = store.job(JOB)
     assert job.done and job.eraser is None
     t = job.tombstone
-    for s in store.segments(EP):
+    for s in store.segment_rows(EP):
         if s.node_id in t.segment_ids:
             assert s.authored_by is None and s.author_erasure_state == "tombstoned"
         if s.node_id in before:
             assert E._leaf(s) == before[s.node_id]                                                    # nothing sealed moves
     assert t.target_hash is None or vault.get(f"salt/{t.target_hash}") is None
     assert E.erasure_witness(store, EP, tombstone_id=JOB) == "pass"
-    assert E.unwitnessed_erasures(store.segments(EP), [t]) == []
+    assert E.unwitnessed_erasures(store.segment_rows(EP), [t]) == []
     assert all(e.status in ("COMPLETE", "NOT_PERFORMED") for e in store.ledger(EP))
-    carriers = [s for s in store.segments(EP) if s.node_type == "erasure_tombstone"] + [
+    carriers = [s for s in store.segment_rows(EP) if s.node_type == "erasure_tombstone"] + [
         r for r in store.chain(EP) if r.codicil.content_kind == "erasure_tombstone"]
     assert len(carriers) == 1
     done = [e for e in store.ledger(EP) if e.subject_id == str(JOB) and e.status == "COMPLETE"]
@@ -227,7 +227,7 @@ def test_an_erasure_waits_while_the_episode_is_sealing():
     for status in ("CLOSING_PENDING_SEAL", "CRYSTALLIZATION_PENDING", "SEALING"):
         store, vault = world((status, None, None))
         assert erase(store, vault) == E.PENDING
-        assert store.job(JOB) is None and [s.authored_by for s in store.segments(EP)] == ["ann", "agent", "ann"]
+        assert store.job(JOB) is None and [s.authored_by for s in store.segment_rows(EP)] == ["ann", "agent", "ann"]
         store.episodes[EP] = SEALED
         assert erase(store, vault) == E.DONE
 
@@ -242,7 +242,7 @@ def test_a_seal_that_starts_mid_erasure_leaves_only_the_tombstone_pending():
     store.clear_target = then_seal
     assert erase(store, vault) == E.PENDING
     assert not store.job(JOB).done and E.erasure_witness(store, EP, tombstone_id=JOB) == "fail"
-    assert E.unwitnessed_erasures(store.segments(EP), []) and [e.status for e in store.ledger(EP)] == ["PENDING"]  # explained by its open intent
+    assert E.unwitnessed_erasures(store.segment_rows(EP), []) and [e.status for e in store.ledger(EP)] == ["PENDING"]  # explained by its open intent
     store.clear_target = real
     store.episodes[EP] = SEALED
     assert erase(store, vault) == E.DONE
@@ -252,15 +252,15 @@ def test_a_seal_that_starts_mid_erasure_leaves_only_the_tombstone_pending():
 def test_an_erased_author_who_writes_again_is_another_author():
     store, vault = world()
     E.assign_older_authors(store, vault, EP, agent_id="writer", session_id="s")
-    gone = store.segments(EP)[0].author_salt_id
+    gone = store.segment_rows(EP)[0].author_salt_id
     held = E.author_commitment(store, vault, EP, "ann")
     erase(store, vault)
     late = SegmentRow(node_id=uuid4(), episode_id=EP, schema_version="8.0.0", sequence_index=4, content_hash="ee" * 32, authored_by="ann",
                       author_commitment=held[0], author_salt_id=held[1])
     assert store.add_segment(late) is False                         # a writer still holding the old salt is refused
     assert write(store, vault, "ann")
-    assert store.segments(EP)[-1].author_salt_id not in (gone, None)
-    assert store.segments(EP)[-1].authored_by == "ann"
+    assert store.segment_rows(EP)[-1].author_salt_id not in (gone, None)
+    assert store.segment_rows(EP)[-1].authored_by == "ann"
 
 
 def test_an_author_who_writes_during_the_preparation_is_not_half_erased():
@@ -318,7 +318,7 @@ def test_the_intent_is_declared_before_anything_is_destroyed():
 
     def checked(ref):
         assert [(e.operation, e.status) for e in store.ledger(EP)] == [("CONTENT_ERASE", "PENDING")]
-        assert [s.authored_by for s in store.segments(EP)] == [None, "agent", None]                   # and nothing listed is still served
+        assert [s.authored_by for s in store.segment_rows(EP)] == [None, "agent", None]                   # and nothing listed is still served
         real(ref)
     vault.destroy = checked
     assert erase(store, vault) == E.DONE
@@ -367,7 +367,7 @@ def test_a_repeat_after_the_seal_finds_the_segment_carrier():
     store.finish_job = real
     store.episodes[EP] = SEALED
     assert erase(store, vault) == E.DONE
-    assert store.chain(EP) == [] and [s.node_type for s in store.segments(EP)].count("erasure_tombstone") == 1
+    assert store.chain(EP) == [] and [s.node_type for s in store.segment_rows(EP)].count("erasure_tombstone") == 1
 
 
 def codicil(store, vault, author, held=None):
@@ -404,11 +404,11 @@ def test_a_codicil_written_during_the_preparation_does_not_escape(by):
 def test_an_erasure_does_not_claim_more_than_it_did():
     store, vault = world(SEALED)
     erase(store, vault)
-    assert [E.author_erasure_reach(s) for s in store.segments(EP)] == ["name removed, hash still open to guessing", "not erased"] + [
+    assert [E.author_erasure_reach(s) for s in store.segment_rows(EP)] == ["name removed, hash still open to guessing", "not erased"] + [
         "name removed, hash still open to guessing"]
-    old_form = store.segments(EP)[0].model_copy(update={"content_hash_form": "segment/2"})
+    old_form = store.segment_rows(EP)[0].model_copy(update={"content_hash_form": "segment/2"})
     assert E.author_erasure_reach(old_form) == "name removed, hash still open to guessing"            # no salt ever protected it
-    s = store.segments(EP)[0].model_copy(update={"author_salt_id": "aa" * 32, "author_commitment": "bb" * 32})
+    s = store.segment_rows(EP)[0].model_copy(update={"author_salt_id": "aa" * 32, "author_commitment": "bb" * 32})
     assert E.author_erasure_reach(s) == "name removed, hash still open to guessing"
     assert E.author_erasure_reach(s.model_copy(update={"content_hash_form": "segment/2"})) == "erased"
 

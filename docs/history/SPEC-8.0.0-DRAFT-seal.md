@@ -1,3 +1,5 @@
+> **HISTORICAL — retained for provenance.** One of the amendment drafts reviewed in Episode `18839395-c21c-4168-9af7-ad57be578e9c` and folded into [`SPEC.md`](../../SPEC.md) 8.0.0-draft at commit `af43eeb`. Where the two differ, `SPEC.md` is later and governs. Do not implement from this document.
+
 # ASTP 8.0.0 — Seal Construction Version 4 (Draft)
 
 **Version:** 8.0.0-draft.5

@@ -13,7 +13,7 @@
 # limitations under the License.
 """Renewal of existing signatures (SPEC 8.0.0 DRAFT, not ratified).
 
-Draft: ``docs/SPEC-8.0.0-DRAFT-signatures.md``, section 5. A renewal shows that
+SPEC §16.7. A renewal shows that
 a signature existed, and verified, while its scheme was still trusted. Hashes
 and outside evidence of time carry that proof, not the old scheme.
 """

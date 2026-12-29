@@ -30,7 +30,10 @@ All notable changes to ASTP (the AI State Tree Protocol). Version numbering foll
 - **Companions revised:** `CONFORMANCE-TRUST.md` 3.0.0-draft (schemes, G-11, human gates, renewal; the second vector published as `KH-006` is now `KH-007`), `CONFORMANCE-LAYER3.md` 2.0.0-draft (`4.0.0` field lists; content, shape and time vectors), `CONFORMANCE-CONTEXT.md` 1.1.0-draft (CM-006 only), `CONFORMANCE-REPRODUCIBILITY.md` 1.4.0-draft (pointers only), `IMPLEMENTATION-PHASE3.md` 3.0.0-draft and `IMPLEMENTATION-CONTEXT.md` 1.1.0-draft (§5).
 
 ### Reference package (`astp` 4.0.0.dev0)
-- The 8.0.0 constructions and operations are implemented beside the released ones. Existing functions keep their 7.x defaults until ratification.
+- The 8.0.0 constructions and operations are implemented beside the released ones.
+- **The adapter decides which records are written.** A store that also implements `RecordStoreV8` gets 8.0.0 records from the branch, merge and context operations; any other store gets what it got before.
+- `proof_of_record` and `reproduce_episode_root` cover `spine_algorithm_version` 4. The exported document names no author.
+- **Changed defaults.** `KEY_DERIVATION_VERSION_CURRENT` is 3. `derive_workspace_key`, `derive_node_key` and `derive_seal_key` still make version 2 keys unless told otherwise, so an upgrade changes no existing key. `NodeKeyRecord.derivation_version` has no default. A new `SegmentPayload` leaves its author out of `content_hash`; pass `content_hash_form=None` to recompute an older one.
 - `cryptography` 48 or later is required, for ML-DSA. SLH-DSA is not implemented.
 
 ## [7.0.1] — 2026-12-11

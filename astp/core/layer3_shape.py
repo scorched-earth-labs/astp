@@ -13,7 +13,7 @@
 # limitations under the License.
 """What a verifier can conclude from Layer 3 shape (SPEC 8.0.0 DRAFT, not ratified).
 
-Draft: ``docs/SPEC-8.0.0-DRAFT-layer3-shape.md``, sections 3 to 6. Everything
+SPEC §21 §15 to §17. Everything
 here is derived from stored nodes and from the order of their audit events.
 Nothing is stored, and nothing is assumed: where the record cannot show
 something, the answer is None or a named finding, never a guess.

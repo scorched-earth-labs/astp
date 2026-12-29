@@ -142,7 +142,9 @@ def test_weights_and_segment_payload():
             V.compute_weights_file_set_digest(bad)
     p = J["segment_payload"]
     assert p["content_hash"] == sha(json.dumps({k: p[k] for k in ("content", "form", "segment_type")}, separators=(",", ":"), ensure_ascii=False).encode())
-    a, b = SegmentPayload("message", "one", "x"), SegmentPayload("message", "two", "x")
+    a, b = (SegmentPayload("message", who, "x", content_hash_form=None) for who in ("one", "two"))
+    assert SegmentPayload("message", "one", "x").compute_content_hash() == SegmentPayload("message", "two", "x").compute_content_hash()
+    assert SegmentPayload.from_dict({"segment_type": "message", "author": "one", "content": "x"}).content_hash_form is None
     assert a.to_content_hash_input_v2() == b.to_content_hash_input_v2() and a.to_content_hash_input() != b.to_content_hash_input()
 
 

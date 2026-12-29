@@ -19,8 +19,12 @@ turn, a tool call, an annotation). This reference-implementation payload is
 deliberately minimal: segment_type, author, and inline content. The content
 is hashed directly, so the content_hash is the segment's tamper-evidence.
 
+From SPEC 8.0.0 the content hash leaves the author out, because the leaf binds
+it. ``content_hash_form`` says which form a payload uses. New payloads get
+``segment/2``; a stored one without the field is the older form.
+
 `metadata` is an open extension bag and is NOT part of the canonical hash
-preimage (only segment_type + author + content are), matching EpisodePayload.
+preimage (only segment_type + content are, and author in the older form), matching EpisodePayload.
 """
 
 import json
@@ -41,11 +45,15 @@ class SegmentPayload(NodePayload):
         author: str = "",
         content: str = "",
         metadata: Optional[Dict[str, Any]] = None,
+        content_hash_form: Optional[str] = SEGMENT_CONTENT_HASH_FORM_V2,
     ):
+        if content_hash_form not in (None, SEGMENT_CONTENT_HASH_FORM_V2):
+            raise ValueError(f"unknown content_hash_form {content_hash_form!r}")
         self.segment_type = segment_type
         self.author = author
         self.content = content
         self.metadata = metadata or {}
+        self.content_hash_form = content_hash_form
 
     def validate(self) -> None:
         """Validate segment-specific invariants."""
@@ -58,6 +66,8 @@ class SegmentPayload(NodePayload):
         """Canonical bytes for content_hash — sorted-key JSON over the
         hash-bearing fields. `metadata` is intentionally excluded so it can
         evolve without changing the segment's cryptographic identity."""
+        if self.content_hash_form == SEGMENT_CONTENT_HASH_FORM_V2:
+            return self.to_content_hash_input_v2()
         canonical = {
             "segment_type": self.segment_type,
             "author": self.author,
@@ -66,7 +76,7 @@ class SegmentPayload(NodePayload):
         return json.dumps(canonical, sort_keys=True).encode("utf-8")
 
     def to_content_hash_input_v2(self) -> bytes:
-        """SPEC 8.0.0 (DRAFT): the form named ``SEGMENT_CONTENT_HASH_FORM_V2`` in
+        """SPEC §4.3.1: the form named ``SEGMENT_CONTENT_HASH_FORM_V2`` in
         ``content_hash_form``. The author is left out, because the leaf binds it
         and a second copy here would survive the author's erasure."""
         return canonical_json({"form": SEGMENT_CONTENT_HASH_FORM_V2, "segment_type": self.segment_type, "content": self.content})
@@ -78,6 +88,7 @@ class SegmentPayload(NodePayload):
             "author": self.author,
             "content": self.content,
             "metadata": self.metadata,
+            "content_hash_form": self.content_hash_form,
         }
 
     @classmethod
@@ -88,4 +99,5 @@ class SegmentPayload(NodePayload):
             author=d.get("author", ""),
             content=d.get("content", ""),
             metadata=d.get("metadata", {}),
+            content_hash_form=d.get("content_hash_form"),
         )

@@ -13,8 +13,8 @@
 # limitations under the License.
 """Storage contract for author commitments and erasure (SPEC 8.0.0 DRAFT, not ratified).
 
-Kept apart from ``StructuralStore`` until ratified, so an existing adapter needs
-no change. Two roles: :class:`RecordStoreV8` is the authoritative structural
+Kept apart from ``StructuralStore``, so an adapter on an earlier version keeps
+working. One that implements both is on 8.0.0 (:func:`as_record_store`). Two roles: :class:`RecordStoreV8` is the authoritative structural
 store, and :class:`Vault` holds content and salts. Each store method is atomic,
 and each is safe to repeat. ``astp.adapters.memory_v8`` holds the reference
 implementations.
@@ -22,13 +22,14 @@ implementations.
 
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
 from astp.core.codicil_v1 import ChainedCodicil, ErasureTombstoneV2
 from astp.core.ledger_v2 import LedgerEntry
+from astp.core.seal_v4 import SegmentSealInputV4
 
 
 SEGMENT_STATES = frozenset({"CREATED", "ACTIVE", "PENDING_HITL", "CLOSING", "CRYSTALLIZED"})   # G-1 freezes every other
@@ -55,6 +56,12 @@ class SegmentRow(_Row):
     descriptor_hash: Optional[str] = None
     evidence_hash: Optional[str] = None
     content_hash_form: Optional[str] = None
+
+    def seal_input(self) -> SegmentSealInputV4:
+        """The fields a version 4 leaf hashes. Refused until the author commitment is stored."""
+        if self.author_commitment is None:
+            raise ValueError(f"Segment {self.node_id} has no author commitment: assign the Episode's older authors first (SPEC 5.2.3)")
+        return SegmentSealInputV4(**{f: getattr(self, f) for f in SegmentSealInputV4.model_fields})
 
 
 class CodicilRow(_Row):
@@ -114,7 +121,7 @@ class RecordStoreV8(ABC):
         """``(status, sealed_at, episode_root_hash)``."""
 
     @abstractmethod
-    def segments(self, episode_id: UUID) -> List[SegmentRow]:
+    def segment_rows(self, episode_id: UUID) -> List[SegmentRow]:
         """Every Segment, ephemeral ones included, in sequence order."""
 
     @abstractmethod
@@ -181,4 +188,12 @@ class RecordStoreV8(ABC):
 
     @abstractmethod
     def change_intent(self, read: LedgerEntry, new: LedgerEntry) -> bool:
-        """The conditional status change of the ledger draft, section 4 rule 8."""
+        """The conditional status change of SPEC §12.7 rule 8."""
+
+
+def as_record_store(store: Any) -> Optional[RecordStoreV8]:
+    """The store as an 8.0.0 record store, or None if its adapter has not moved to
+    8.0.0. This is what decides how the shared operations write: an adapter
+    that implements both contracts gets 8.0.0 records, any other gets the
+    records it always got."""
+    return store if isinstance(store, RecordStoreV8) else None

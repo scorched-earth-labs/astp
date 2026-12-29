@@ -13,7 +13,7 @@
 # limitations under the License.
 """SPEC 8.0.0 codicil chain and erasure tombstone, version 2 (DRAFT, not ratified).
 
-Draft: ``docs/SPEC-8.0.0-DRAFT-codicil.md``. One chain per Episode. Each
+SPEC §4.11 and §4.9.3. One chain per Episode. Each
 codicil binds the one before it, so removing, reordering or altering any but
 the last is detected by walking the chain. Removing the last is detected only
 against heads anchored outside the store (:func:`check_anchored_heads`).

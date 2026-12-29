@@ -13,7 +13,7 @@
 # limitations under the License.
 """Registered signature schemes and signature entries (SPEC 8.0.0 DRAFT, not ratified).
 
-Draft: ``docs/SPEC-8.0.0-DRAFT-signatures.md``. A signature is always over the
+SPEC §16.6. A signature is always over the
 32 raw bytes of a commitment, whatever the scheme. A check has three answers:
 ``valid``, ``invalid`` and ``not_checked`` for a registered scheme that this
 package does not implement. ``not_checked`` is never read as either of the others.

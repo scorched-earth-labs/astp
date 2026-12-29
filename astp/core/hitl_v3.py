@@ -13,7 +13,7 @@
 # limitations under the License.
 """Human gates raised under SPEC 8.0.0 (DRAFT, not ratified).
 
-Draft: ``docs/SPEC-8.0.0-DRAFT-signatures.md``, section 4. The node hash binds
+SPEC §4.6. The node hash binds
 both phases' signatures, so the Episode root commits them. The context and the
 rationale enter as salted commitments, so either can be erased and the gate
 still seals and verifies. A gate raised earlier keeps ``HITL_NODE:v2:``.

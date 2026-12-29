@@ -14,8 +14,7 @@
 """SPEC 8.0.0 constructions (DRAFT, not ratified): author commitment, reasoner
 descriptor, statement record and the ``spine_algorithm_version`` 4 seal.
 
-Drafts: ``docs/SPEC-8.0.0-DRAFT-author-and-reasoner.md`` and
-``docs/SPEC-8.0.0-DRAFT-seal.md``. Nothing here replaces an earlier function:
+SPEC §4.10, §5.2, §5.7 and §5.8. Nothing here replaces an earlier function:
 seals made under versions 0 to 3 stay defined where they are.
 
 A version 4 seal differs from version 3 in two inputs. Spine leaves are

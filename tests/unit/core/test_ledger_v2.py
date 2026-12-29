@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""SPEC 8.0.0 draft ledger rules (``docs/SPEC-8.0.0-DRAFT-ledger.md`` §2, §4 to §6)."""
+"""SPEC 8.0.0 ledger rules (§12.5 to §12.9)."""
 
 from datetime import datetime, timedelta, timezone
 from uuid import UUID

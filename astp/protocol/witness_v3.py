@@ -14,7 +14,7 @@
 """Witness validity and threshold for nodes sealed under ``root_version`` 4
 (SPEC 8.0.0 DRAFT, not ratified).
 
-Draft: ``docs/SPEC-8.0.0-DRAFT-signatures.md``, section 3. The record and its
+SPEC §16.4 and G-11. The record and its
 commitment are those of ``witness_v2``; only the scheme registry and the count
 change. Thresholds met by earlier seals are not judged again.
 """

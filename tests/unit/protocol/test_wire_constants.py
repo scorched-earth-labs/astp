@@ -12,16 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """
-The HKDF ``info`` strings of both key-derivation versions (SPEC §16.2.1).
+The HKDF ``info`` strings of the first two key-derivation versions (SPEC §16.2.1).
 
 A string is a key-derivation input, so changing one changes every key it
 derives; a string is never edited, a version is added. Version 1 (the
 ``ariadne.`` strings) is retained as the definition of every key derived
-before 5.2.0 and must reproduce them; version 2 (the ``astp.`` strings) is
-current. A naming sweep that "fixes" the retained strings would orphan every
+before 5.2.0 and must reproduce them; version 2 (the ``astp.`` strings) derives
+Ed25519 keys; version 3 (8.0.0) names the scheme and is current. A naming sweep that "fixes" the retained strings would orphan every
 version 1 key, and this file is what should stop it.
 """
 
+import pytest
 from cryptography.hazmat.primitives.hashes import SHA3_256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
@@ -37,9 +38,13 @@ def _hkdf(ikm: bytes, salt: bytes, info: bytes) -> bytes:
     return HKDF(algorithm=SHA3_256(), length=32, salt=salt, info=info).derive(ikm)
 
 
-class TestVersionTwoIsCurrent:
+class TestVersionTwoIsTheEd25519Default:
+    """New keys use version 3 since 8.0.0. These functions did not move, so an upgrade changes no key."""
+
     def test_current_version(self):
-        assert KEY_DERIVATION_VERSION_CURRENT == 2
+        assert KEY_DERIVATION_VERSION_CURRENT == 3
+        with pytest.raises(ValueError, match="v3"):
+            derive_workspace_key(ROOT, "ws-1", derivation_version=3)
 
     def test_workspace_key_info(self):
         assert derive_workspace_key(ROOT, "ws-1") == _hkdf(ROOT, b"ws-1", b"astp.workspace.v2")
@@ -73,6 +78,5 @@ class TestVersionOneIsRetained:
         assert derive_workspace_key(ROOT, "ws-1") != derive_workspace_key(ROOT, "ws-1", derivation_version=1)
         assert derivation_info("node", 1, node_type="agent") == b"ariadne.node.v1:agent"
         assert derivation_info("node", 2, node_type="agent") == b"astp.node.v2:agent"
-        import pytest
         with pytest.raises(ValueError, match="unknown key derivation version"):
-            derive_workspace_key(ROOT, "ws-1", derivation_version=3)
+            derive_workspace_key(ROOT, "ws-1", derivation_version=4)

@@ -33,6 +33,9 @@ The one sentence to carry: **the record commits to a person without containing t
 | Signature schemes, witnesses, renewal | `astp.protocol.signatures`, `astp.protocol.witness_v3`, `astp.core.signature_renewal` |
 | Layer 3 nodes, shape conclusions, time conclusions | `astp.core.layer3_v4`, `layer3_shape`, `layer3_timing` |
 | The store contracts, and in-memory versions of them | `astp.adapters.base_v8`, `astp.adapters.memory_v8` |
+| Export and third-party verification of a version 4 seal | `astp.core.proof_of_record` |
+
+**Your adapter decides.** A store that implements both `StructuralStore` and `RecordStoreV8` is on 8.0.0, and the branch, merge and context operations then write version 4 spine states with their labels, and ledger entries with the hashes §12.6 names. A store that implements only `StructuralStore` gets exactly the records it got before. `InMemoryStoreV8` implements both.
 
 `RecordStoreV8` is the authoritative structural store and `Vault` holds content and salts. Each store method is atomic and safe to repeat. The guarantees of §4.9 rest on that, so an adapter that splits one of them into two writes loses them.
 

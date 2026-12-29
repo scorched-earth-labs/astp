@@ -106,3 +106,55 @@ def test_pre_4_3_0_seal_carries_only_a_spine_root_and_says_so():
     # a version 2 seal, by contrast, must carry all four
     d2 = _v2_doc(); d2["seal"]["structural_manifest_hash"] = None
     assert "version 2 seal without structural_manifest_hash" in verify_proof_of_record(d2).failures
+
+
+# ── spine_algorithm_version 4 (SPEC 8.0.0) ──────────────────────────────────
+
+V8 = json.loads((Path(__file__).parents[3] / "vectors" / "8.0.0" / "author-seal-codicil.json").read_text("utf-8"))
+V6 = json.loads((Path(__file__).parents[3] / "vectors" / "6.0.0" / "context-commitment.json").read_text("utf-8"))
+
+
+def _v4_doc(profile="full"):
+    from astp.core.context_v1 import ContextEntryNode
+    seal = V8["seal_v4"]
+    fields = [{k: v for k, v in s.items() if k != "leaf_hash_v3"} for s in V8["segments"]]
+    away = [{k: v for k, v in s.items() if k != "leaf_hash_v3"} for s in V8["ephemeral_segments"]]
+    entries = [{k: v for k, v in e.items() if k in ContextEntryNode.model_fields} for e in V6["entries"]]
+    return copy.deepcopy(build_proof_of_record(
+        profile=profile, sealed_at="2026-12-28T00:00:00+00:00", closed_at=None, segments=fields, ephemeral_segments=away,
+        signal_content_hashes=V8["signals"], structural_member_hashes=V8["structural_members"], context_entries=entries,
+        **{k: v for k, v in seal.items() if k != "hash_version"}))
+
+
+def test_version_4_full_profile_reproduces_the_vector_seal_and_names_no_author():
+    doc = _v4_doc()
+    r = verify_proof_of_record(doc)
+    assert r.ok, r.failures
+    assert len(r.checks) == 6 and doc["seal"]["hash_version"] == 3
+    assert "authored_by" not in dumps(doc)
+    assert verify_proof_of_record(_v4_doc("attested")).ok
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: d["stored"]["segments"][0].update(author_commitment="00" * 32),
+    lambda d: d["stored"]["segments"][0].update(descriptor_hash="00" * 32),
+    lambda d: d["stored"]["ephemeral_segments"].pop(),
+    lambda d: d["stored"]["context_entries"].pop(),
+    lambda d: d["stored"].update(excluded_content_hashes=["00" * 32]),
+    lambda d: d["seal"].update(capture_posture=None),
+])
+def test_version_4_detects_a_change(change):
+    doc = _v4_doc()
+    change(doc)
+    assert not verify_proof_of_record(doc).ok
+
+
+def test_version_4_root_from_components():
+    s = V8["seal_v4"]
+    kw = dict(spine_algorithm_version=4, episode_id=s["episode_id"], spine_root=s["spine_root"], signal_content_hashes=V8["signals"],
+              structural_member_hashes=V8["structural_members"], capture_posture=s["capture_posture"],
+              context_entry_hashes=V8["context_entry_hashes"], excluded_content_hashes=[])
+    leaves = [e["leaf_hash_v3"] for e in V8["ephemeral_segments"]]
+    assert reproduce_episode_root(excluded_leaf_hashes=leaves, **kw) == s["episode_root_hash"]
+    with pytest.raises(ValueError):
+        reproduce_episode_root(**{**kw, "excluded_content_hashes": leaves})

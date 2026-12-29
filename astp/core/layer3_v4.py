@@ -13,8 +13,7 @@
 # limitations under the License.
 """Layer 3 nodes at ``schema_version`` 4.0.0 (SPEC 8.0.0 DRAFT, not ratified).
 
-Drafts: ``docs/SPEC-8.0.0-DRAFT-layer3-shape.md`` and
-``docs/SPEC-8.0.0-DRAFT-lineage.md``. The 3.0.0 nodes stay defined in
+SPEC §21 Part V. The 3.0.0 nodes stay defined in
 ``astp.core.workflow_execution``.
 
 Two things change. Content is committed to and not hashed directly, so it can be
@@ -340,7 +339,7 @@ def _check_code(code: Optional[str], registered: frozenset, what: str) -> None:
 
 
 def _check_failure(n) -> None:
-    """The same rules for a step and a skill (shape draft, section 7)."""
+    """The same rules for a step and a skill (SPEC §21 §19)."""
     if n.status.value == "COMPLETED":
         if any(v is not None for v in (n.error_type, n.error_detail, n.failure_reason, n.failure_scope)):
             _refuse("a COMPLETED record carries no error and no failure field")

@@ -19,6 +19,8 @@ from uuid import UUID
 
 from astp.adapters.base_v8 import (
     CODICIL_STATES, SEGMENT_STATES, CodicilRow, Erasable, ErasureJob, OlderCodicil, RecordStoreV8, SegmentRow, Vault)
+from astp.adapters.memory import InMemoryStore
+from astp.core.context_v1 import ContextEntryNode, context_entry_hash
 from astp.core.ledger_v2 import LedgerEntry, may_change_status
 
 
@@ -52,7 +54,7 @@ class InMemoryRecordStoreV8(RecordStoreV8):
     def episode(self, episode_id):
         return self.episodes[episode_id]
 
-    def segments(self, episode_id):
+    def segment_rows(self, episode_id):
         return sorted(self._segments.get(episode_id, []), key=lambda s: s.sequence_index)
 
     def add_segment(self, row):
@@ -165,3 +167,95 @@ class InMemoryRecordStoreV8(RecordStoreV8):
             return False
         self._ledger[read.intent_id] = new
         return True
+
+
+def _delegate(name):
+    return lambda self, *args: getattr(self.record, name)(*args)
+
+
+class InMemoryStoreV8(InMemoryStore, RecordStoreV8):
+    """Both contracts in one store, so every operation writes 8.0.0 records.
+
+    Segments, codicils, erasures and the ledger live in ``record``; everything
+    else is as in ``InMemoryStore``. ``segments`` keeps what the other
+    operations look up about a Segment, which never includes its author."""
+
+    def __init__(self):
+        super().__init__()
+        self.record = InMemoryRecordStoreV8()
+
+    async def create_segment(self, segment, episode_status):
+        raise NotImplementedError("a Segment is committed through astp.core.erasure_v2.commit_segment")
+
+    async def create_codicil(self, codicil):
+        raise NotImplementedError("a codicil is appended through append_codicil")
+
+    def spine_segments(self, episode_id):
+        raise NotImplementedError("the spine of an 8.0.0 Episode is read with segments()")
+
+    def write_completed_wil_entry(self, intent_id, operation, episode_id, node_id, timestamp):
+        raise NotImplementedError("an 8.0.0 ledger entry is written with add_intent")
+
+    def tombstone_context_entry(self, entry_id, tombstone, codicil):
+        raise NotImplementedError("an 8.0.0 erasure is astp.core.erasure_v2.erase_content")
+
+    def _with_episode(self, episode_id) -> InMemoryRecordStoreV8:
+        e = self.episodes[str(episode_id)]
+        sealed_at = e.get("sealed_at")
+        self.record.episodes[episode_id] = (
+            e["episode_status"], datetime.fromisoformat(sealed_at) if isinstance(sealed_at, str) else sealed_at, e.get("episode_root_hash"))
+        return self.record
+
+    def episode(self, episode_id):
+        return self._with_episode(episode_id).episode(episode_id)
+
+    def add_segment(self, row):
+        if not self._with_episode(row.episode_id).add_segment(row):
+            return False
+        self.segments[str(row.node_id)] = {
+            "segment_id": str(row.node_id), "episode_id": str(row.episode_id), "sequence_index": row.sequence_index,
+            "content_hash": row.content_hash, "schema_version": row.schema_version}
+        return True
+
+    def assign_authors(self, episode_id, values, salts, audit):
+        return self._with_episode(episode_id).assign_authors(episode_id, values, salts, audit)
+
+    def append_codicil(self, row):
+        return self._with_episode(row.codicil.episode_id).append_codicil(row)
+
+    def erasable(self, kind, target_hash):
+        if kind != "context_entry":
+            return self.record.erasable(kind, target_hash)
+        for d in self.context_entries.values():
+            entry = ContextEntryNode(**d)
+            before = self.context_entries.get(str(entry.resolves)) if entry.resolves else None
+            if context_entry_hash(entry, context_entry_hash(ContextEntryNode(**before)) if before else None) == target_hash:
+                return Erasable(kind=kind, target_hash=target_hash, entry_id=entry.entry_id, state=entry.erasure_state,
+                                refs=tuple(r for r in (entry.salt_ref, entry.content_ref) if r))
+        return None
+
+    def start_job(self, job, intent, author=None):
+        t = job.tombstone
+        if t.target_kind == "context_entry":            # the record store clears what it holds, so it needs to hold this
+            self.record._erasable[(t.target_kind, t.target_hash)] = self.erasable(t.target_kind, t.target_hash)
+        if not self._with_episode(job.episode_id).start_job(job, intent, author):
+            return False
+        self.clear_target(job)
+        return True
+
+    def clear_target(self, job):
+        self.record.clear_target(job)
+        if job.tombstone.target_kind == "context_entry":
+            self.context_entries[str(job.tombstone.entry_id)].update(content_ref=None, salt_ref=None, erasure_state="tombstoned")
+
+    segment_rows = _delegate("segment_rows")
+    author_salt = _delegate("author_salt")
+    set_author_salt = _delegate("set_author_salt")
+    is_assigned = _delegate("is_assigned")
+    chain = _delegate("chain")
+    older_codicils = _delegate("older_codicils")
+    job = _delegate("job")
+    finish_job = _delegate("finish_job")
+    ledger = _delegate("ledger")
+    add_intent = _delegate("add_intent")
+    change_intent = _delegate("change_intent")

@@ -512,7 +512,7 @@ def test_the_two_schemas_do_not_hash_each_other():
                           schema_version="4.0.0")
     with pytest.raises(ValueError):
         W.compute_execution_node_content_hash(old)
-    assert W.LAYER_3_SCHEMA_VERSION == "3.0.0"                      # moves only when 8.0.0 is ratified
+    assert W.LAYER_3_SCHEMA_VERSION == "3.0.0"                      # names the 3.0.0 models; 4.0.0 has its own
 
 
 # ── erasure ─────────────────────────────────────────────────────────────────

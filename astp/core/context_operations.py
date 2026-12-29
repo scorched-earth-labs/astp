@@ -44,6 +44,8 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel
 
 from astp.adapters.base import as_structural_store
+from astp.adapters.base_v8 import as_record_store
+from astp.core.ledger_v2 import LedgerEntry
 from astp.core.context_v1 import (CAPTURE_POSTURES, G41Violation, G42Violation, G43Violation, PII_LOW_ENTROPY,
                                   ContextEntryNode, ErasureTombstone, apply_erasure, check_context_entries_sealable,
                                   compute_context_manifest_hash_v1, context_entry_hash, context_entry_hashes,
@@ -90,6 +92,29 @@ def _ledger(store, operation: WILOperation, episode_id: str, node_id: str) -> UU
     return intent_id
 
 
+def _write_ledgered(store, entry: ContextEntryNode, entry_hash: str) -> UUID:
+    """Write the entry and its ledger record. For a store on the 8.0.0 contract the
+    intent comes first and carries the entry's hash (§12.6). If the write
+    raises, its result is unknown, so the intent is FAILED and recovery decides."""
+    records = as_record_store(store)
+    if records is None:
+        store.write_context_entry(entry)
+        return _ledger(store, WILOperation.CONTEXT_COMMIT, str(entry.episode_id), str(entry.entry_id))
+    intent = LedgerEntry(intent_id=uuid4(), operation=WILOperation.CONTEXT_COMMIT.value, episode_id=entry.episode_id,
+                         subject_id=str(entry.entry_id), stores_involved=["authoritative_structural"], post_state_hash=entry_hash,
+                         initiated_at=datetime.now(timezone.utc))
+    records.add_intent(intent)
+    try:
+        store.write_context_entry(entry)
+    except Exception:
+        records.change_intent(intent, intent.model_copy(update=dict(status="FAILED", reason="store_write_error")))
+        raise
+    now = datetime.now(timezone.utc)
+    records.change_intent(intent, intent.model_copy(update=dict(
+        status="COMPLETE", completed_at=now, concluded_at=now, last_completed_store="authoritative_structural")))
+    return intent.intent_id
+
+
 def _entry_from_stored(d: dict) -> ContextEntryNode:
     return ContextEntryNode(**d)
 
@@ -132,8 +157,7 @@ def commit_context_entry(store: Any, entry: ContextEntryNode) -> ContextCommitRe
     if entry.pii_classification == PII_LOW_ENTROPY and entry.capture_state == "captured" and not entry.salted:
         raise G42Violation(f"entry {entry.entry_id}: low-entropy personal data committed through the plain construction")
     entry_hash = context_entry_hash(entry, _resolved_hash(store, entry))   # validates the field shape (§5.7.3)
-    store.write_context_entry(entry)
-    intent = _ledger(store, WILOperation.CONTEXT_COMMIT, episode_id, str(entry.entry_id))
+    intent = _write_ledgered(store, entry, entry_hash)
     logger.info(f"context entry committed: {str(entry.entry_id)[:8]}… {entry.entry_type} for {entry.provided_to} in {episode_id[:8]}…")
     return ContextCommitResult(entry_id=entry.entry_id, episode_id=entry.episode_id, entry_hash=entry_hash, wil_intent_id=intent)
 
@@ -194,8 +218,14 @@ def erase_context_entry(
     entry's unchanged hash, stores it as a ``CodicilNode`` (``CODICIL_APPEND``),
     nulls the two pointers and sets ``erasure_state``; every sealed value is
     untouched (G-43). Refused on an entry already tombstoned.
+
+    This is the operation of 6.0.0 to 7.x. A store on the 8.0.0 contract erases
+    through ``erasure_v2.erase_content``, which destroys and records in one
+    resumable operation, and is refused here.
     """
     store = as_structural_store(store)
+    if as_record_store(store) is not None:
+        raise ContextOperationError("this store is on the 8.0.0 contract: erase with astp.core.erasure_v2.erase_content")
     if not content_and_salt_destroyed:
         raise G43Violation("erasure is recorded only after content and salt were destroyed together (§4.9.2 steps 1–2)")
     stored = store.context_entry(entry_id)
