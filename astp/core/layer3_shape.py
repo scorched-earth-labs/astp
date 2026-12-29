@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""What a verifier can conclude from Layer 3 shape (SPEC 8.0.0 DRAFT, not ratified).
+"""What a verifier can conclude from Layer 3 shape (SPEC 8.0.0).
 
 SPEC §21 §15 to §17. Everything
 here is derived from stored nodes and from the order of their audit events.

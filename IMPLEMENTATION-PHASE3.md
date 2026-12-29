@@ -1,11 +1,11 @@
 # ASTP — Phase 3 Implementation Guide
 
-**Version:** 3.0.0-draft
-**Status:** Draft — follows SPEC 8.0.0-draft, not ratified; 2.0.0 is the version for SPEC 5.1.0 to 7.x
+**Version:** 3.0.0
+**Status:** Stable — follows SPEC 8.0.0; 2.0.0 is the version for SPEC 5.1.0 to 7.x
 **Authors:** Scorched Earth Labs
-**Date:** 2026-12-28
-**Applies To:** SPEC.md 8.0.0-draft §16 (Trust Infrastructure) and §4.6 (HITL, Appendix C). The anchor and witness constructions below are the 5.0.0 forms; the 4.x forms remain in SPEC §16.3.2 / §16.4.2 as the definitions of records already written.
-**Conformance Reference:** [CONFORMANCE-TRUST.md](CONFORMANCE-TRUST.md) 3.0.0-draft
+**Date:** 2026-12-29
+**Applies To:** SPEC.md 8.0.0 §16 (Trust Infrastructure) and §4.6 (HITL, Appendix C). The anchor and witness constructions below are the 5.0.0 forms; the 4.x forms remain in SPEC §16.3.2 / §16.4.2 as the definitions of records already written.
+**Conformance Reference:** [CONFORMANCE-TRUST.md](CONFORMANCE-TRUST.md) 3.0.0
 
 ---
 
@@ -668,7 +668,7 @@ Step 5: Governance Rule Audit
 
 An implementation declaring Phase 3 conformance MUST:
 
-1. Pass all REQUIRED vectors in the Phase 3 Conformance Test Vectors (v3.0.0-draft)
+1. Pass all REQUIRED vectors in the Phase 3 Conformance Test Vectors (v3.0.0)
 2. Publish cross-implementation consistency values for KH-001, KH-006, KH-008, WS-001, and TL-003 to the conformance registry
 3. Declare a conformance level: **Level 1** (REQUIRED vectors only) or **Level 2** (REQUIRED + RECOMMENDED)
 4. Reference the SPEC.md version and Conformance Test Vectors version against which conformance was verified

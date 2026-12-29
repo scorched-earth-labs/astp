@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""SPEC 8.0.0 codicil chain and erasure tombstone, version 2 (DRAFT, not ratified).
+"""SPEC 8.0.0 codicil chain and erasure tombstone, version 2.
 
 SPEC §4.11 and §4.9.3. One chain per Episode. Each
 codicil binds the one before it, so removing, reordering or altering any but

@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Storage contract for author commitments and erasure (SPEC 8.0.0 DRAFT, not ratified).
+"""Storage contract for author commitments and erasure (SPEC 8.0.0).
 
 Kept apart from ``StructuralStore``, so an adapter on an earlier version keeps
 working. One that implements both is on 8.0.0 (:func:`as_record_store`). Two roles: :class:`RecordStoreV8` is the authoritative structural

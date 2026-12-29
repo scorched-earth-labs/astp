@@ -29,7 +29,7 @@ Packages:
     astp.adapters.memory     — reference implementation (both contracts, in memory)
 """
 
-__version__ = "4.0.0.dev0"
+__version__ = "4.0.0"
 
 # The SPEC.md version this package implements.
-PROTOCOL_VERSION = "8.0.0-draft"
+PROTOCOL_VERSION = "8.0.0"

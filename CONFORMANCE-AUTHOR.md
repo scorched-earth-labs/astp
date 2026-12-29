@@ -1,10 +1,10 @@
 # ASTP — Author, Seal, Codicil and Erasure Conformance Test Vectors
 
-**Version:** 1.0.0-draft
-**Status:** Draft — follows SPEC 8.0.0-draft, not ratified; values may change until it is
+**Version:** 1.0.0
+**Status:** Stable — follows SPEC 8.0.0
 **Authors:** Scorched Earth Labs
-**Date:** 2026-12-28
-**Applies To:** SPEC.md 8.0.0-draft — §4.3.1, §4.9 Erasure, §4.10 Author and Reasoner, §4.11 Codicil Chain, §5.2 `hash_version` 3, §5.2.2–§5.2.3, §5.7 `EXCLUSION:v3:`, §5.8 `spine_algorithm_version` 4, §9.2 Segment excerpt, §9.3, G-1, G-42, G-43
+**Date:** 2026-12-29
+**Applies To:** SPEC.md 8.0.0 — §4.3.1, §4.9 Erasure, §4.10 Author and Reasoner, §4.11 Codicil Chain, §5.2 `hash_version` 3, §5.2.2–§5.2.3, §5.7 `EXCLUSION:v3:`, §5.8 `spine_algorithm_version` 4, §9.2 Segment excerpt, §9.3, G-1, G-42, G-43
 **Companions:** [CONFORMANCE-CONTEXT.md](CONFORMANCE-CONTEXT.md) (context entries), [CONFORMANCE-REPRODUCIBILITY.md](CONFORMANCE-REPRODUCIBILITY.md) (`spine_algorithm_version` 0–2), [CONFORMANCE-TRUST.md](CONFORMANCE-TRUST.md) (signatures, human gates and their renewal), [CONFORMANCE-LAYER3.md](CONFORMANCE-LAYER3.md) (erasable Layer 3 content), [CONFORMANCE-LEDGER.md](CONFORMANCE-LEDGER.md) (the ledger entries an erasure writes).
 
 ---

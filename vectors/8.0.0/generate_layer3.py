@@ -16,7 +16,7 @@
     python vectors/8.0.0/generate_layer3.py            # rewrite the file
     python vectors/8.0.0/generate_layer3.py --check    # exit 1 if the file is stale
 
-DRAFT: 8.0.0 is not ratified and these values may change until it is.
+The values were generated while 8.0.0 was a draft and are unchanged by ratification.
 
 ``commitments`` and ``method_key`` are fixed constructions. A node's own byte
 form is the implementation's choice (SPEC 21, section 8); ``nodes`` shows the
@@ -123,7 +123,7 @@ def build() -> dict:
         serves_branch=L.ServesBranch(episode_id=nid(1), branch_id=first, content_hash=L.compute_layer3_content_hash_v4(nodes[2]))))
     assert key != L.compute_method_key("ask the registry", METHOD_SALT)
     return {
-        "status": "DRAFT, not ratified",
+        "status": "Ratified with SPEC 8.0.0 (Episode of Record 26626abd-8932-4a29-b60b-281bcb99be57). Every value is fixed: a construction never changes in place, so a different value is a new versioned construction.",
         "commitments": commitments,
         "method_key": {"method": "search the archive", "salt_hex": METHOD_SALT.hex(), "key": json.loads(key.model_dump_json())},
         "field_lists": {t: list(L.hashed_fields(t)) for t in L.NODE_TYPES},

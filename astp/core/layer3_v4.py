@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Layer 3 nodes at ``schema_version`` 4.0.0 (SPEC 8.0.0 DRAFT, not ratified).
+"""Layer 3 nodes at ``schema_version`` 4.0.0 (SPEC 8.0.0).
 
 SPEC §21 Part V. The 3.0.0 nodes stay defined in
 ``astp.core.workflow_execution``.

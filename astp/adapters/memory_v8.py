@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""In-memory reference stores for ``astp.adapters.base_v8`` (SPEC 8.0.0 DRAFT, not ratified)."""
+"""In-memory reference stores for ``astp.adapters.base_v8`` (SPEC 8.0.0)."""
 
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple

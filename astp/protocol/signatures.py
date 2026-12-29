@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Registered signature schemes and signature entries (SPEC 8.0.0 DRAFT, not ratified).
+"""Registered signature schemes and signature entries (SPEC 8.0.0).
 
 SPEC §16.6. A signature is always over the
 32 raw bytes of a commitment, whatever the scheme. A check has three answers:

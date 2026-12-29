@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Author assignment and erasure as whole operations (SPEC 8.0.0 DRAFT, not ratified).
+"""Author assignment and erasure as whole operations (SPEC 8.0.0).
 
 SPEC §5.2.3 and §4.9.
 

@@ -1,10 +1,10 @@
 # ASTP — Layer 3 (Workflow & Execution DAG) Conformance Test Vectors
 
-**Version:** 2.0.0-draft
-**Status:** Draft — follows SPEC 8.0.0-draft, not ratified; 1.3.0 is the version for SPEC 7.0.1
+**Version:** 2.0.0
+**Status:** Stable — follows SPEC 8.0.0; 1.3.0 is the version for SPEC 7.0.1
 **Authors:** Scorched Earth Labs
-**Date:** 2026-12-28
-**Applies To:** SPEC.md §21 (Layer 3 — Workflow & Execution DAG), 8.0.0-draft. Nodes of `schema_version` `3.0.0` keep the field lists and rules they had under 7.x (see the note in §1)
+**Date:** 2026-12-29
+**Applies To:** SPEC.md §21 (Layer 3 — Workflow & Execution DAG), 8.0.0. Nodes of `schema_version` `3.0.0` keep the field lists and rules they had under 7.x (see the note in §1)
 
 ---
 

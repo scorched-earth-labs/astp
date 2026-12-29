@@ -16,7 +16,7 @@
     python vectors/8.0.0/generate_signatures.py            # rewrite the file
     python vectors/8.0.0/generate_signatures.py --check    # exit 1 if the file is stale
 
-DRAFT: 8.0.0 is not ratified and these values may change until it is.
+The values were generated while 8.0.0 was a draft and are unchanged by ratification.
 
 ML-DSA signing is randomised, so a signature cannot be reproduced. Signatures
 already in the file are kept while they still verify, and every other value is
@@ -93,7 +93,7 @@ def build() -> dict:
     hashes = [R.compute_signature_renewal_hash_v1(r) for r in renewals]
     files = {"model-2.safetensors": "02" * 32, "model-1.safetensors": "01" * 32, "extra/é.bin": "03" * 32}
     return {
-        "status": "DRAFT, not ratified",
+        "status": "Ratified with SPEC 8.0.0 (Episode of Record 26626abd-8932-4a29-b60b-281bcb99be57). Every value is fixed: a construction never changes in place, so a different value is a new versioned construction.",
         "keys": {"root_key_material": rkm.hex(), "workspace_id": "workspace-1", "node_id": str(nid(1)), "node_type": "episode",
                  "workspace_key": ws.hex(), "node_seeds": {s: v.hex() for s, v in seeds.items()}, "spine_root": root,
                  "seal_seeds": {s: K.derive_seal_seed_v3(v, root, s).hex() for s, v in seeds.items()}},

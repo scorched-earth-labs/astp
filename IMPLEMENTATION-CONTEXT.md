@@ -1,10 +1,10 @@
 # ASTP — Context Commitment Implementation Guide
 
-**Version:** 1.1.0-draft
-**Status:** Draft — §5 follows SPEC 8.0.0-draft, not ratified. The rest is stable for the reference package; the reference deployment's adoption is recorded in §7 and is not complete
+**Version:** 1.1.0
+**Status:** Stable for the reference package — §5 follows SPEC 8.0.0; the reference deployment's adoption is recorded in §7 and is not complete
 **Authors:** Scorched Earth Labs
-**Date:** 2026-12-28
-**Applies To:** [`SPEC.md`](./SPEC.md) 6.0.0 to 8.0.0-draft — §4.8 ContextEntryNode, §4.9 Erasure, §5.7 Episode Root version 3, §5.7.3 Context Manifest, §5.8 `spine_algorithm_version` 3, §9.2–§9.3, §11, §12.4.1 `CONTEXT_COMMIT`, G-41 … G-43
+**Date:** 2026-12-29
+**Applies To:** [`SPEC.md`](./SPEC.md) 6.0.0 to 8.0.0 — §4.8 ContextEntryNode, §4.9 Erasure, §5.7 Episode Root version 3, §5.7.3 Context Manifest, §5.8 `spine_algorithm_version` 3, §9.2–§9.3, §11, §12.4.1 `CONTEXT_COMMIT`, G-41 … G-43
 **Companions:** [CONFORMANCE-CONTEXT.md](CONFORMANCE-CONTEXT.md) (CM-001 … CM-010), [`vectors/6.0.0/`](./vectors/6.0.0/), [IMPLEMENTATION-PHASE3.md](IMPLEMENTATION-PHASE3.md), [IMPLEMENTATION-AUTHOR.md](IMPLEMENTATION-AUTHOR.md) (sealing under version 4, and all other erasure)
 
 ---

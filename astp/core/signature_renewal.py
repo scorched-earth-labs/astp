@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Renewal of existing signatures (SPEC 8.0.0 DRAFT, not ratified).
+"""Renewal of existing signatures (SPEC 8.0.0).
 
 SPEC §16.7. A renewal shows that
 a signature existed, and verified, while its scheme was still trusted. Hashes

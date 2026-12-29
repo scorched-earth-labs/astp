@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""SPEC 8.0.0 constructions (DRAFT, not ratified): author commitment, reasoner
+"""SPEC 8.0.0 constructions: author commitment, reasoner
 descriptor, statement record and the ``spine_algorithm_version`` 4 seal.
 
 SPEC §4.10, §5.2, §5.7 and §5.8. Nothing here replaces an earlier function:

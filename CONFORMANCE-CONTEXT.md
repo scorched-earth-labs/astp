@@ -1,10 +1,10 @@
 # ASTP — Context-Commitment Conformance Test Vectors
 
-**Version:** 1.1.0-draft
-**Status:** Draft — follows SPEC 8.0.0-draft, which changes CM-006 only. 1.0.0 was ratified with SPEC 6.0.0 in Episode of Record `80e5a2dd-3d9f-45d0-abfb-6489c8caf1b8` ([`docs/RATIFICATION-6.0.0.md`](./docs/RATIFICATION-6.0.0.md)); the values were generated while 6.0.0 was a draft and none changed at ratification
+**Version:** 1.1.0
+**Status:** Stable — follows SPEC 8.0.0, which changes CM-006 only. 1.0.0 was ratified with SPEC 6.0.0 in Episode of Record `80e5a2dd-3d9f-45d0-abfb-6489c8caf1b8` ([`docs/RATIFICATION-6.0.0.md`](./docs/RATIFICATION-6.0.0.md)); the values were generated while 6.0.0 was a draft and none changed at ratification
 **Authors:** Scorched Earth Labs
-**Date:** 2026-12-28
-**Applies To:** SPEC.md 8.0.0-draft and 6.0.0 to 7.x — §4.8 ContextEntryNode, §4.9 Erasure and ErasureTombstone, §5.7 Episode Root version 3, §5.7.3 Context Manifest, §5.8 `spine_algorithm_version` 3, §9.2–§9.3 as extended, G-41, G-42, G-43.
+**Date:** 2026-12-29
+**Applies To:** SPEC.md 8.0.0 and 6.0.0 to 7.x — §4.8 ContextEntryNode, §4.9 Erasure and ErasureTombstone, §5.7 Episode Root version 3, §5.7.3 Context Manifest, §5.8 `spine_algorithm_version` 3, §9.2–§9.3 as extended, G-41, G-42, G-43.
 **Companions:** [CONFORMANCE-REPRODUCIBILITY.md](CONFORMANCE-REPRODUCIBILITY.md) (§5.6–§5.8, `spine_algorithm_version` 0–2), [CONFORMANCE-TRUST.md](CONFORMANCE-TRUST.md) (§16), [CONFORMANCE-LAYER3.md](CONFORMANCE-LAYER3.md) (§21), [CONFORMANCE-AUTHOR.md](CONFORMANCE-AUTHOR.md) (`spine_algorithm_version` 4, codicil chain, erasure of everything else).
 
 ---

@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Human gates raised under SPEC 8.0.0 (DRAFT, not ratified).
+"""Human gates raised under SPEC 8.0.0.
 
 SPEC §4.6. The node hash binds
 both phases' signatures, so the Episode root commits them. The context and the

@@ -1,10 +1,10 @@
 # ASTP — Write Intent Ledger Conformance Test Vectors
 
-**Version:** 1.0.0-draft
-**Status:** Draft — follows SPEC 8.0.0-draft, not ratified
+**Version:** 1.0.0
+**Status:** Stable — follows SPEC 8.0.0
 **Authors:** Scorched Earth Labs
-**Date:** 2026-12-28
-**Applies To:** SPEC.md 8.0.0-draft — §12.2, §12.4.2, §12.5–§12.9, G-37–G-39
+**Date:** 2026-12-29
+**Applies To:** SPEC.md 8.0.0 — §12.2, §12.4.2, §12.5–§12.9, G-37–G-39
 **Companions:** [CONFORMANCE-AUTHOR.md](CONFORMANCE-AUTHOR.md) (ER-003 and ER-004, the ledger of an erasure).
 
 ---

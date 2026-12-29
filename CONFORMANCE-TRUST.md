@@ -1,10 +1,10 @@
 # ASTP — Phase 3 Conformance Test Vectors
 
-**Version:** 3.0.0-draft
-**Status:** Draft — follows SPEC 8.0.0-draft, not ratified; 2.1.0 is the version for SPEC 5.2.0 to 7.x
+**Version:** 3.0.0
+**Status:** Stable — follows SPEC 8.0.0; 2.1.0 is the version for SPEC 5.2.0 to 7.x
 **Authors:** Scorched Earth Labs
-**Date:** 2026-12-28
-**Applies To:** SPEC.md 8.0.0-draft §16 (Trust Infrastructure), §4.6 (human gates), G-11–G-18. What 8.0.0 adds has expected values in [`vectors/8.0.0/signatures.json`](./vectors/8.0.0/signatures.json). The anchor and witness vectors (§3.1, §4) are the 5.0.0 constructions (`ANCHOR_COMMITMENT:v2:`, `WITNESS_COMMITMENT:v2:`), with expected values pinned in [`vectors/5.0.0/seal-constructions.json`](./vectors/5.0.0/seal-constructions.json); the 4.x forms are retained in SPEC §16.3.2 and §16.4.2 as the definitions of records already written and are not vectors here.
+**Date:** 2026-12-29
+**Applies To:** SPEC.md 8.0.0 §16 (Trust Infrastructure), §4.6 (human gates), G-11–G-18. What 8.0.0 adds has expected values in [`vectors/8.0.0/signatures.json`](./vectors/8.0.0/signatures.json). The anchor and witness vectors (§3.1, §4) are the 5.0.0 constructions (`ANCHOR_COMMITMENT:v2:`, `WITNESS_COMMITMENT:v2:`), with expected values pinned in [`vectors/5.0.0/seal-constructions.json`](./vectors/5.0.0/seal-constructions.json); the 4.x forms are retained in SPEC §16.3.2 and §16.4.2 as the definitions of records already written and are not vectors here.
 **Companion:** [CONFORMANCE-BFM.md](CONFORMANCE-BFM.md) covers SPEC §19 (Branch/Fork/Merge/Aside/Soliloquy/CoherenceFingerprint).
 
 ---

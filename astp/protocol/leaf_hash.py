@@ -133,7 +133,7 @@ def compute_leaf_hash_v2(
     ])
 
 
-# ── hash_version 3 (8.0.0, draft) ───────────────────
+# ── hash_version 3 (8.0.0) ───────────────────
 
 LEAF_HASH_V3_PREFIX = b"LEAF_HASH:v3:"
 

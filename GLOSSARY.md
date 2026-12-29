@@ -1,9 +1,9 @@
 # Glossary of Terms
 
-**Version:** none of its own — versioned with [`SPEC.md`](./SPEC.md); reconciled with SPEC 8.0.0-draft
+**Version:** none of its own — versioned with [`SPEC.md`](./SPEC.md); reconciled with SPEC 8.0.0
 **Status:** Current
 **Authors:** Scorched Earth Labs
-**Date:** 2026-12-28
+**Date:** 2026-12-29
 **Applies To:** `SPEC.md`, the `CONFORMANCE*.md` and `IMPLEMENTATION-*.md` documents, and the `astp` Python package
 
 ---

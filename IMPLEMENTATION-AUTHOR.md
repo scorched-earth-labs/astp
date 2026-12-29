@@ -1,10 +1,10 @@
 # ASTP — Author, Erasure and Ledger Implementation Guide
 
-**Version:** 1.0.0-draft
-**Status:** Draft — follows SPEC 8.0.0-draft, not ratified
+**Version:** 1.0.0
+**Status:** Stable — follows SPEC 8.0.0
 **Authors:** Scorched Earth Labs
-**Date:** 2026-12-28
-**Applies To:** [`SPEC.md`](./SPEC.md) 8.0.0-draft — §4.6, §4.9–§4.11, §5.2–§5.8, §12.5–§12.9, §21 Part V
+**Date:** 2026-12-29
+**Applies To:** [`SPEC.md`](./SPEC.md) 8.0.0 — §4.6, §4.9–§4.11, §5.2–§5.8, §12.5–§12.9, §21 Part V
 **Companions:** [CONFORMANCE-AUTHOR.md](CONFORMANCE-AUTHOR.md), [CONFORMANCE-LEDGER.md](CONFORMANCE-LEDGER.md), [CONFORMANCE-LAYER3.md](CONFORMANCE-LAYER3.md), [`vectors/8.0.0/`](./vectors/8.0.0/), [IMPLEMENTATION-PHASE3.md](IMPLEMENTATION-PHASE3.md) (signatures), [IMPLEMENTATION-CONTEXT.md](IMPLEMENTATION-CONTEXT.md) (context entries)
 
 ---

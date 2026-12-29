@@ -16,7 +16,7 @@
     python vectors/8.0.0/generate.py            # rewrite the file
     python vectors/8.0.0/generate.py --check    # exit 1 if the file is stale
 
-DRAFT: 8.0.0 is not ratified and these values may change until it is.
+The values were generated while 8.0.0 was a draft and are unchanged by ratification.
 
 The Episode is the one the 5.0.0 and 6.0.0 vectors seal, so the signal,
 structural and context manifests are the ratified values. Only the leaves, the
@@ -194,7 +194,7 @@ def build() -> dict:
         check(1, (NODE_NOT_COMMITTABLE, [n0]), a=[s0], n=[n0])]}
 
     return {
-        "status": "DRAFT 8.0.0 - not ratified; values may change",
+        "status": "Ratified with SPEC 8.0.0 (Episode of Record 26626abd-8932-4a29-b60b-281bcb99be57). Every value is fixed: a construction never changes in place, so a different value is a new versioned construction.",
         "hash": "SHA3-256 over the domain prefix and the SPEC 5.1.1 field encoding",
         "episode_id": str(ep),
         "authors": {

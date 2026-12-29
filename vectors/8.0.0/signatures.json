@@ -1,5 +1,5 @@
 {
- "status": "DRAFT, not ratified",
+ "status": "Ratified with SPEC 8.0.0 (Episode of Record 26626abd-8932-4a29-b60b-281bcb99be57). Every value is fixed: a construction never changes in place, so a different value is a new versioned construction.",
  "keys": {
   "root_key_material": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   "workspace_id": "workspace-1",

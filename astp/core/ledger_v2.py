@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""SPEC 8.0.0 write intent ledger rules (DRAFT, not ratified).
+"""SPEC 8.0.0 write intent ledger rules.
 
 SPEC §12.5 to §12.9. The entry schema and the decisions
 made from it: what is a recovery candidate, who may claim one, how a recovery

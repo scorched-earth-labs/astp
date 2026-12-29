@@ -195,7 +195,7 @@ def enforce_key_version_monotonicity(
         )
 
 
-# ── derivation version 3 (SPEC 8.0.0 DRAFT, not ratified) ───────────────────
+# ── derivation version 3 (SPEC 8.0.0) ───────────────────
 #
 # For every new key. It names the signature scheme, so one secret is never used
 # under two. The functions above stay on versions 1 and 2, so that upgrading the

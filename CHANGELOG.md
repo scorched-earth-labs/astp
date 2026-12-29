@@ -2,9 +2,9 @@
 
 All notable changes to ASTP (the AI State Tree Protocol). Version numbering follows [VERSIONING.md](./VERSIONING.md).
 
-## [8.0.0-draft] — unreleased
+## [8.0.0] — 2026-12-29
 
-**MAJOR.** Not ratified. It binds who wrote each Segment and what was declared about its reasoner, makes people erasable, chains codicils, adds post-quantum signatures, gives Layer 3 a shape, and defines the write intent ledger. It is MAJOR because it changes hash preimages. No earlier construction is edited, and nothing already sealed changes. The 7.0.1 text is retained at [`docs/history/SPEC-v7.md`](./docs/history/SPEC-v7.md), byte for byte (SHA3-256 `36509ae730ed7581a3525d70fcdbae082847a0e75f835b2867dae7cc3becaedf`).
+**MAJOR.** Ratified in Episode of Record `26626abd-8932-4a29-b60b-281bcb99be57` ([`docs/RATIFICATION-8.0.0.md`](./docs/RATIFICATION-8.0.0.md)). It binds who wrote each Segment and what was declared about its reasoner, makes people erasable, chains codicils, adds post-quantum signatures, gives Layer 3 a shape, and defines the write intent ledger. It is MAJOR because it changes hash preimages. No earlier construction is edited, and nothing already sealed changes. The 7.0.1 text is retained at [`docs/history/SPEC-v7.md`](./docs/history/SPEC-v7.md), byte for byte (SHA3-256 `36509ae730ed7581a3525d70fcdbae082847a0e75f835b2867dae7cc3becaedf`).
 
 ### Added
 - **§4.10 Author and reasoner:** author commitments, reasoner descriptors, evidence of execution and statement records, bound by `hash_version` 3 leaves (§5.2). A person MUST be named by an opaque identifier, in every layer (§4.10.3).
@@ -26,10 +26,10 @@ All notable changes to ASTP (the AI State Tree Protocol). Version numbering foll
 - **§19.3:** `target_merkle_root_post` and "the spine tip" are described as what they are.
 - **§21:** `PRECEDES` has no default label, and `SkillInvocation.invoked_at` may be NULL.
 - **G-40 and §5.8.2:** an Episode whose identifier is not a UUID cannot be sealed under version 2 *or any later version*. An unsealed Episode that no later version can seal, because of its identifier or because of a structural node written before 8.0.0, is sealed under version 1, and the reason is reported.
-- **`PROTOCOL-CONFORMANCE.md` 1.2.0-draft:** the author surface, the codicil chain and the full ledger are Core; sealing is under version 4; a claim states more (§8). Its two deferred items stay deferred.
-- **Companions revised:** `CONFORMANCE-TRUST.md` 3.0.0-draft (schemes, G-11, human gates, renewal; the second vector published as `KH-006` is now `KH-007`), `CONFORMANCE-LAYER3.md` 2.0.0-draft (`4.0.0` field lists; content, shape and time vectors), `CONFORMANCE-CONTEXT.md` 1.1.0-draft (CM-006 only), `CONFORMANCE-REPRODUCIBILITY.md` 1.4.0-draft (pointers only), `IMPLEMENTATION-PHASE3.md` 3.0.0-draft and `IMPLEMENTATION-CONTEXT.md` 1.1.0-draft (§5).
+- **`PROTOCOL-CONFORMANCE.md` 1.2.0:** the author surface, the codicil chain and the full ledger are Core; sealing is under version 4; a claim states more (§8). Its two deferred items stay deferred.
+- **Companions revised:** `CONFORMANCE-TRUST.md` 3.0.0 (schemes, G-11, human gates, renewal; the second vector published as `KH-006` is now `KH-007`), `CONFORMANCE-LAYER3.md` 2.0.0 (`4.0.0` field lists; content, shape and time vectors), `CONFORMANCE-CONTEXT.md` 1.1.0 (CM-006 only), `CONFORMANCE-REPRODUCIBILITY.md` 1.4.0 (pointers only), `IMPLEMENTATION-PHASE3.md` 3.0.0 and `IMPLEMENTATION-CONTEXT.md` 1.1.0 (§5).
 
-### Reference package (`astp` 4.0.0.dev0)
+### Reference package (`astp` 4.0.0)
 - The 8.0.0 constructions and operations are implemented beside the released ones.
 - **The adapter decides which records are written.** A store that also implements `RecordStoreV8` gets 8.0.0 records from the branch, merge and context operations; any other store gets what it got before.
 - `astp.core.seal_version` decides which version an Episode seals under, fixes it at the first write and rechecks it for a verifier.

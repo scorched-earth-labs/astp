@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""What a reader may conclude about when Layer 3 steps ran (SPEC 8.0.0 DRAFT, not ratified).
+"""What a reader may conclude about when Layer 3 steps ran (SPEC 8.0.0).
 
 SPEC §21 §18. Every function
 answers True or None. None is "unstated": the record does not show it. It never
