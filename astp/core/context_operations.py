@@ -45,6 +45,7 @@ from pydantic import BaseModel
 
 from astp.adapters.base import as_structural_store
 from astp.adapters.base_v8 import as_record_store
+from astp.core.seal_version import episode_seal_version
 from astp.core.ledger_v2 import LedgerEntry
 from astp.core.context_v1 import (CAPTURE_POSTURES, G41Violation, G42Violation, G43Violation, PII_LOW_ENTROPY,
                                   ContextEntryNode, ErasureTombstone, apply_erasure, check_context_entries_sealable,
@@ -156,6 +157,9 @@ def commit_context_entry(store: Any, entry: ContextEntryNode) -> ContextCommitRe
         raise ContextOperationError("a new entry is written present; erasure is a later operation (§4.9)")
     if entry.pii_classification == PII_LOW_ENTROPY and entry.capture_state == "captured" and not entry.salted:
         raise G42Violation(f"entry {entry.entry_id}: low-entropy personal data committed through the plain construction")
+    records = as_record_store(store)
+    if records is not None and episode_seal_version(records, entry.episode_id, fix=True).version == 1:
+        raise ContextOperationError(f"Episode {episode_id} seals under version 1, whose root commits no context entry (SPEC 5.8.2)")
     entry_hash = context_entry_hash(entry, _resolved_hash(store, entry))   # validates the field shape (§5.7.3)
     intent = _write_ledgered(store, entry, entry_hash)
     logger.info(f"context entry committed: {str(entry.entry_id)[:8]}… {entry.entry_type} for {entry.provided_to} in {episode_id[:8]}…")

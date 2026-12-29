@@ -20,7 +20,7 @@ All notable changes to ASTP (the AI State Tree Protocol). Version numbering foll
 - **§4.9 Erasure** is one resumable operation for context entries, authors, components, Segment content and gate text, witnessed by `ERASURE_TOMBSTONE:v2:` and ledgered as `CONTENT_ERASE`. In an Episode that still takes Segments, a Segment carries the tombstone.
 - **§4.6 Human gates** raised under 8.0.0 hold signature lists, which the Episode root commits, and erasable context and rationale.
 - **§5.7:** the exclusion set is over leaf hashes (`EXCLUSION:v3:`). Spine-state fields carry a version label (§5.7.1).
-- **G-1, G-11, G-12, G-17, G-41, G-42, G-43** are amended to match. For a node sealed under 8.0.0, G-11 counts only witnesses that sign with a post-quantum scheme.
+- **G-1, G-11, G-12, G-17, G-41, G-42, G-43** are amended to match. For a node sealed under 8.0.0, G-11 counts only witnesses that sign with a post-quantum scheme, and one exception is defined: a first seal that is short only because its author was erased proceeds, and says so.
 - **§12.1 invariant 3:** an intent to write is kept; provisional content still never becomes a record.
 - **§16.2.1:** key derivation version 3 includes the signature scheme.
 - **§19.3:** `target_merkle_root_post` and "the spine tip" are described as what they are.
@@ -33,6 +33,7 @@ All notable changes to ASTP (the AI State Tree Protocol). Version numbering foll
 - The 8.0.0 constructions and operations are implemented beside the released ones.
 - **The adapter decides which records are written.** A store that also implements `RecordStoreV8` gets 8.0.0 records from the branch, merge and context operations; any other store gets what it got before.
 - `astp.core.seal_version` decides which version an Episode seals under, fixes it at the first write and rechecks it for a verifier.
+- The branch operations tie `FORK_RESOLVE` to the hash of its audit record.
 - `proof_of_record` and `reproduce_episode_root` cover `spine_algorithm_version` 4. The exported document names no author.
 - **Changed defaults.** `KEY_DERIVATION_VERSION_CURRENT` is 3. `derive_workspace_key`, `derive_node_key` and `derive_seal_key` still make version 2 keys unless told otherwise, so an upgrade changes no existing key. `NodeKeyRecord.derivation_version` has no default. A new `SegmentPayload` leaves its author out of `content_hash`; pass `content_hash_form=None` to recompute an older one.
 - `cryptography` 48 or later is required, for ML-DSA. SLH-DSA is not implemented.

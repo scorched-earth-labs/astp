@@ -119,10 +119,12 @@ class CrystallizationContent(BaseModel):
     # None on records written before 4.3.0 (interpret as legacy per §5.8).
     spine_algorithm_version: Optional[int] = None
     ordering_version: Optional[int] = None
-    # Why a seal made under 8.0.0 is under version 1 or 3, and which stored records
-    # give the reason (SPEC §5.8.2). Outside the hash, and rechecked by a verifier.
-    seal_version_reason: Optional[str] = None
-    seal_version_subjects: Optional[List[str]] = None
+    # Why a seal made under 8.0.0 is under version 1 or 3: every reason that applies,
+    # as {"reason", "subjects"} (SPEC §5.8.2). Outside the hash, and rechecked by a verifier.
+    seal_version_reasons: Optional[List[dict]] = None
+    # Nodes sealed below their witness threshold because an author was erased (G-11),
+    # as {"node_id", "reason", "uncounted"}. Outside the hash.
+    witness_threshold_exceptions: Optional[List[dict]] = None
 
 
 # ── CrystallizationDeltaNode ────────────────────────────────────────────────

@@ -84,7 +84,7 @@ def commit_segment(store: RecordStoreV8, vault: Vault, row: SegmentRow, refs: It
         raise ValueError("a Segment written under 8.0.0 has an author commitment")
     v = episode_seal_version(store, row.episode_id, fix=True)
     if v.version != 4:
-        raise EpisodeNotOnVersion4(f"Episode {row.episode_id} seals under version {v.version} ({v.reason}) and takes no further Segment")
+        raise EpisodeNotOnVersion4(f"Episode {row.episode_id} seals under version {v.version} ({v.why()}) and takes no further Segment")
     if store.add_segment(row):
         return True
     if row.author_salt_id is not None and store.author_salt(row.episode_id, row.authored_by) != row.author_salt_id:
@@ -149,9 +149,8 @@ def erase_author(store: RecordStoreV8, vault: Vault, *, job_id: UUID, episode_id
     this author wrote: whether each is a self-witness (G-12) is recorded in the
     start write, because it cannot be checked afterwards."""
     if store.job(job_id) is None:
-        status, sealed_at, _ = store.episode(episode_id)
-        if status not in SEGMENT_STATES | CODICIL_STATES:
-            return PENDING                                  # sealing: nothing is stored or destroyed yet
+        # in any state, a sealing Episode included: a seal reads commitments only, and the tombstone waits
+        _, sealed_at, _ = store.episode(episode_id)
         if sealed_at is None and episode_seal_version(store, episode_id, fix=True).version == 4:
             assign_older_authors(store, vault, episode_id, agent_id=agent_id, session_id=session_id)
 
@@ -172,9 +171,7 @@ def erase_content(store: RecordStoreV8, vault: Vault, *, job_id: UUID, episode_i
                   erased_at: datetime, erasure_authority: str, erasure_request_id: str, agent_id: str, session_id: str) -> str:
     """The same operation for a context entry, a Segment's content, a component or a gate text."""
     if store.job(job_id) is None:
-        status, sealed_at, _ = store.episode(episode_id)
-        if status not in SEGMENT_STATES | CODICIL_STATES:
-            return PENDING
+        _, sealed_at, _ = store.episode(episode_id)
         found = store.erasable(kind, target_hash)
         if found is None or found.state != "present":
             raise ErasureRefused("there is nothing there to erase")

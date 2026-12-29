@@ -562,8 +562,7 @@
         "older_segments_without_author": [],
         "uncommittable_nodes": [],
         "seal_version": 4,
-        "reason": null,
-        "subjects": [],
+        "reasons": [],
         "takes_a_new_segment": true
       },
       {
@@ -574,9 +573,13 @@
         ],
         "uncommittable_nodes": [],
         "seal_version": 3,
-        "reason": "segment_without_author",
-        "subjects": [
-          "00000000-0000-4000-8000-000000000000"
+        "reasons": [
+          {
+            "reason": "segment_without_author",
+            "subjects": [
+              "00000000-0000-4000-8000-000000000000"
+            ]
+          }
         ],
         "takes_a_new_segment": false
       },
@@ -588,9 +591,13 @@
           "00000000-0000-4000-8000-000000000910"
         ],
         "seal_version": 1,
-        "reason": "structural_node_not_committable",
-        "subjects": [
-          "00000000-0000-4000-8000-000000000910"
+        "reasons": [
+          {
+            "reason": "structural_node_not_committable",
+            "subjects": [
+              "00000000-0000-4000-8000-000000000910"
+            ]
+          }
         ],
         "takes_a_new_segment": false
       },
@@ -600,9 +607,13 @@
         "older_segments_without_author": [],
         "uncommittable_nodes": [],
         "seal_version": 1,
-        "reason": "episode_id_not_uuid",
-        "subjects": [
-          "episode-7"
+        "reasons": [
+          {
+            "reason": "episode_id_not_uuid",
+            "subjects": [
+              "episode-7"
+            ]
+          }
         ],
         "takes_a_new_segment": false
       },
@@ -616,9 +627,19 @@
           "00000000-0000-4000-8000-000000000910"
         ],
         "seal_version": 1,
-        "reason": "structural_node_not_committable",
-        "subjects": [
-          "00000000-0000-4000-8000-000000000910"
+        "reasons": [
+          {
+            "reason": "structural_node_not_committable",
+            "subjects": [
+              "00000000-0000-4000-8000-000000000910"
+            ]
+          },
+          {
+            "reason": "segment_without_author",
+            "subjects": [
+              "00000000-0000-4000-8000-000000000000"
+            ]
+          }
         ],
         "takes_a_new_segment": false
       }
@@ -626,17 +647,20 @@
     "checks": [
       {
         "sealed_under": 4,
-        "recorded_reason": null,
-        "recorded_subjects": [],
+        "recorded_reasons": [],
         "older_segments_without_author": [],
         "uncommittable_nodes": [],
         "report": "justified"
       },
       {
         "sealed_under": 3,
-        "recorded_reason": "segment_without_author",
-        "recorded_subjects": [
-          "00000000-0000-4000-8000-000000000000"
+        "recorded_reasons": [
+          {
+            "reason": "segment_without_author",
+            "subjects": [
+              "00000000-0000-4000-8000-000000000000"
+            ]
+          }
         ],
         "older_segments_without_author": [
           "00000000-0000-4000-8000-000000000000"
@@ -646,8 +670,7 @@
       },
       {
         "sealed_under": 3,
-        "recorded_reason": null,
-        "recorded_subjects": [],
+        "recorded_reasons": [],
         "older_segments_without_author": [
           "00000000-0000-4000-8000-000000000000"
         ],
@@ -656,17 +679,20 @@
       },
       {
         "sealed_under": 1,
-        "recorded_reason": null,
-        "recorded_subjects": [],
+        "recorded_reasons": [],
         "older_segments_without_author": [],
         "uncommittable_nodes": [],
         "report": "unjustified"
       },
       {
         "sealed_under": 3,
-        "recorded_reason": "segment_without_author",
-        "recorded_subjects": [
-          "00000000-0000-4000-8000-000000000000"
+        "recorded_reasons": [
+          {
+            "reason": "segment_without_author",
+            "subjects": [
+              "00000000-0000-4000-8000-000000000000"
+            ]
+          }
         ],
         "older_segments_without_author": [],
         "uncommittable_nodes": [],
@@ -674,15 +700,61 @@
       },
       {
         "sealed_under": 1,
-        "recorded_reason": "structural_node_not_committable",
-        "recorded_subjects": [
-          "00000000-0000-4000-8000-000000000910"
+        "recorded_reasons": [
+          {
+            "reason": "structural_node_not_committable",
+            "subjects": [
+              "00000000-0000-4000-8000-000000000910"
+            ]
+          }
         ],
         "older_segments_without_author": [],
         "uncommittable_nodes": [
           "00000000-0000-4000-8000-000000000910"
         ],
         "report": "justified"
+      },
+      {
+        "sealed_under": 1,
+        "recorded_reasons": [
+          {
+            "reason": "structural_node_not_committable",
+            "subjects": [
+              "00000000-0000-4000-8000-000000000910"
+            ]
+          },
+          {
+            "reason": "segment_without_author",
+            "subjects": [
+              "00000000-0000-4000-8000-000000000000"
+            ]
+          }
+        ],
+        "older_segments_without_author": [
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        "uncommittable_nodes": [
+          "00000000-0000-4000-8000-000000000910"
+        ],
+        "report": "justified"
+      },
+      {
+        "sealed_under": 1,
+        "recorded_reasons": [
+          {
+            "reason": "structural_node_not_committable",
+            "subjects": [
+              "00000000-0000-4000-8000-000000000910"
+            ]
+          }
+        ],
+        "older_segments_without_author": [
+          "00000000-0000-4000-8000-000000000000"
+        ],
+        "uncommittable_nodes": [
+          "00000000-0000-4000-8000-000000000910"
+        ],
+        "report": "unjustified"
       }
     ]
   }

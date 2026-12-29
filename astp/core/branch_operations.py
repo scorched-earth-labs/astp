@@ -158,7 +158,7 @@ def _member_hash(store, node) -> Optional[str]:
     episode_id = next(getattr(node, f) for f in ("target_episode_id", "origin_episode_id", "episode_id") if getattr(node, f, None))
     v = episode_seal_version(records, UUID(str(episode_id)), fix=True)
     if v.version == 1 and not isinstance(node, BranchTerminusNode):        # an open branch may still be ended
-        raise EpisodeNotOnVersion4(f"Episode {episode_id} seals under version 1 ({v.reason}) and takes no further structural node")
+        raise EpisodeNotOnVersion4(f"Episode {episode_id} seals under version 1 ({v.why()}) and takes no further structural node")
     return structural_member_hash(node)
 
 
@@ -1265,7 +1265,8 @@ def resolve_fork(
         )
         store.write_audit_record(audit)
 
-        _write_branch_wil(store, origin_episode_id, fork_id, WILOperation.FORK_RESOLVE)
+        # the audit record is written last, so its hash ties the entry to a whole resolution
+        _write_branch_wil(store, origin_episode_id, fork_id, WILOperation.FORK_RESOLVE, post=audit.record_hash)
 
         logger.info(
             f"Fork resolved: {fork_id[:8]}... "

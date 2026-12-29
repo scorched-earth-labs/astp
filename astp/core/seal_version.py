@@ -28,13 +28,22 @@ NODE_NOT_COMMITTABLE = "structural_node_not_committable"
 NO_STORED_AUTHOR = "segment_without_author"
 
 
+class SealReason(BaseModel):
+    """``subjects`` are the stored records that give the reason."""
+    model_config = ConfigDict(frozen=True)
+    reason: str
+    subjects: Tuple[str, ...]
+
+
 class SealVersion(BaseModel):
-    """``reason`` is None for version 4. ``subjects`` are the stored records that
-    give the reason. Neither is in any preimage."""
+    """``reasons`` holds every reason that applies, and is empty for version 4.
+    Stored on the Episode, and outside every preimage."""
     model_config = ConfigDict(frozen=True)
     version: int = 4
-    reason: Optional[str] = None
-    subjects: Tuple[str, ...] = ()
+    reasons: Tuple[SealReason, ...] = ()
+
+    def why(self) -> str:
+        return ", ".join(r.reason for r in self.reasons)
 
 
 class EpisodeNotOnVersion4(ValueError):
@@ -42,17 +51,20 @@ class EpisodeNotOnVersion4(ValueError):
 
 
 def seal_version_for(*, episode_id: Any, segments_without_author: Iterable[Any] = (), uncommittable_nodes: Iterable[Any] = ()) -> SealVersion:
-    """For an unsealed Episode. Both lists hold records written before 8.0.0 only."""
+    """For an unsealed Episode. Both lists hold records written before 8.0.0 only.
+    Ephemeral and excluded Segments count: version 4 commits their authors too."""
+    reasons = []
     try:
         UUID(str(episode_id))
     except ValueError:
-        return SealVersion(version=1, reason=NOT_A_UUID, subjects=(str(episode_id),))
-    nodes, segments = (tuple(sorted(map(str, x))) for x in (uncommittable_nodes, segments_without_author))
-    if nodes:
-        return SealVersion(version=1, reason=NODE_NOT_COMMITTABLE, subjects=nodes)
-    if segments:
-        return SealVersion(version=3, reason=NO_STORED_AUTHOR, subjects=segments)
-    return SealVersion()
+        reasons.append(SealReason(reason=NOT_A_UUID, subjects=(str(episode_id),)))
+    for reason, found in ((NODE_NOT_COMMITTABLE, uncommittable_nodes), (NO_STORED_AUTHOR, segments_without_author)):
+        subjects = tuple(sorted(map(str, found)))
+        if subjects:
+            reasons.append(SealReason(reason=reason, subjects=subjects))
+    if not reasons:
+        return SealVersion()
+    return SealVersion(version=3 if [r.reason for r in reasons] == [NO_STORED_AUTHOR] else 1, reasons=tuple(reasons))
 
 
 def check_seal_version(recorded: SealVersion, *, episode_id: Any, segments_without_author: Iterable[Any] = (),
@@ -60,8 +72,8 @@ def check_seal_version(recorded: SealVersion, *, episode_id: Any, segments_witho
     """What a verifier reports for a seal made under 8.0.0: ``justified`` or
     ``unjustified``. A seal under version 1 or 3 with no reason is unjustified."""
     found = seal_version_for(episode_id=episode_id, segments_without_author=segments_without_author, uncommittable_nodes=uncommittable_nodes)
-    same = (recorded.version, recorded.reason) == (found.version, found.reason)
-    return "justified" if same and set(recorded.subjects) == set(found.subjects) else "unjustified"
+    listed = lambda v: (v.version, {(r.reason, frozenset(r.subjects)) for r in v.reasons})
+    return "justified" if listed(recorded) == listed(found) else "unjustified"
 
 
 def episode_seal_version(store: Any, episode_id: UUID, *, fix: bool = False) -> SealVersion:

@@ -31,7 +31,8 @@ import pytest
 from astp.core import layer3_v4 as L
 from astp.core import workflow_execution as W
 from astp.core.layer3_shape import (
-    Position, ShapeRecord, accounted_for, branch_steps, condition_was_planned, declared_before_it_ran, transient_faults, verify_shape)
+    Position, ShapeRecord, accounted_for, branch_steps, condition_was_planned, declared_before_it_ran, refuse_out_of_place, succeeded_on_retry,
+    verify_shape)
 from astp.core.workflow_execution import ExecutionStatus as S
 from astp.core.workflow_execution import Layer3GovernanceError
 
@@ -115,10 +116,11 @@ class Build:
                                                      method_key=L.compute_method_key(method, key)), **kw})
 
     def fork(self, count=2, parent=None, goal=None, **kw):
-        """A fork is stored with its branches, in one write."""
+        """A fork is stored with its branches, in one write. ``parent`` declares a goal beneath that branch."""
+        goal = self.goal(parent_branch_id=parent) if parent else goal
         fork_id = UUID(int=self.n + count + 1)
         bs = [self.branch(f"m{i}", fork_id=fork_id, branch_index=i, goal_id=goal or self.g) for i in range(count)]
-        f = self.add(L.ExecutionFork, **{**dict(fork_kind="ALTERNATIVES", sufficiency="ANY_OF", initial_branches=bs, parent_branch_id=parent), **kw})
+        f = self.add(L.ExecutionFork, **{**dict(fork_kind="ALTERNATIVES", sufficiency="ANY_OF", initial_branches=bs), **kw})
         L.check_fork_commit(self.get(f), [self.get(b) for b in bs])
         return f, bs
 
@@ -132,12 +134,14 @@ class Build:
         return self.add(L.BranchOutcome, **{**dict(branch_id=branch, state=state, decided_by_kind="AGENT", reason_code=reason), **kw})
 
     def merge(self, resolution, pairs, reason="other", **kw):
-        inputs = [dict(branch_id=p[0], outcome_id=p[1], source=p[2] if len(p) > 2 else None) for p in pairs]
+        inputs = [dict(branch_id=p[0], outcome_id=p[1], sources=p[2:]) for p in pairs]
         return self.add(L.ExecutionMerge, **{**dict(goal_id=self.g, branches=inputs, resolution=resolution, reason_code=reason), **kw})
 
     def get(self, i): return next(n for n in self.nodes if n.node_id == i)
     def hash(self, i): return L.compute_layer3_content_hash_v4(self.get(i))
-    def record(self): return ShapeRecord(self.nodes, {n.node_id: self.hash(n.node_id) for n in self.nodes}, self.audit)
+    def record(self):
+        return ShapeRecord(self.nodes, {n.node_id: self.hash(n.node_id) for n in self.nodes}, self.audit,
+                           unrecorded_calls={n.node_id: 0 for n in self.nodes if n.node_type == "WorkflowDeclaration"})
     def codes(self): return sorted({f.code for f in verify_shape(self.record())})
 
 
@@ -161,7 +165,7 @@ def test_two_alternatives_and_one_used():
     assert "still open" in accounted_for(b.record(), b.g)[1][0]
 
 
-def test_retry_then_success_is_transient_only_when_the_input_was_the_same():
+def test_success_on_retry_needs_the_same_input_and_the_same_branch():
     for salt, content, expect in ((SALT, "in", True), (SALT, "other", False), (KEY, "in", False)):
         b = Build()
         x = b.branch()
@@ -169,7 +173,11 @@ def test_retry_then_success_is_transient_only_when_the_input_was_the_same():
         again = b.step(x, retry_of=first, input_state=text(content, salt))
         b.outcome(x, "USED")
         assert b.codes() == []
-        assert transient_faults(b.record()) == ([(first, again)] if expect else [])
+        assert succeeded_on_retry(b.record()) == ([(first, again)] if expect else [])
+    b = Build()
+    x, y = b.branch("one"), b.branch("two")
+    b.step(y, retry_of=b.step(x, ok=False))                       # another branch is another method
+    assert succeeded_on_retry(b.record()) == []
 
 
 def test_a_fallback_added_after_a_failure():
@@ -204,7 +212,7 @@ def test_a_branch_unaccounted_for_is_always_reported():
 
 
 @pytest.mark.parametrize("state,steps,bad", [
-    ("USED", [], True), ("DISCARDED", [False], True), ("REJECTED", [True], False), ("FAILED", [True], True), ("FAILED", [], True),
+    ("USED", [], True), ("DISCARDED", [False], True), ("REJECTED", [True], False), ("FAILED", [], True),
     ("FAILED", [False], False), ("NOT_RUN", [True], True), ("NOT_RUN", [], False), ("ABANDONED", [], False), ("ABANDONED", [False], False)])
 def test_outcomes_against_steps(state, steps, bad):
     b = Build()
@@ -235,8 +243,7 @@ def test_a_division_with_one_part_failed():
 def test_a_nested_fork_gives_its_steps_to_the_outer_branch():
     b = Build()
     outer = b.branch()
-    inner_goal = b.goal()
-    _, (x, y) = b.fork(parent=outer, goal=inner_goal)
+    _, (x, y) = b.fork(parent=outer)
     s = b.step(x)
     b.outcome(x, "USED"), b.outcome(y, "NOT_RUN"), b.outcome(outer, "USED")
     assert branch_steps(b.record(), outer) == {s: "nested"}
@@ -275,9 +282,10 @@ def test_a_resolution_against_what_was_used(resolution, used, ok):
 def test_a_branch_nested_in_itself_does_not_hang():
     b = Build()
     x = b.branch()
-    f, (y, _) = b.fork(parent=x)
+    _, (y, _) = b.fork(parent=x)
     s = b.step(y)
-    b.nodes = [n.model_copy(update={"parent_branch_id": y}) if n.node_id == f else n for n in b.nodes]
+    inner = b.get(y).goal_id
+    b.nodes = [n.model_copy(update={"parent_branch_id": y}) if n.node_id == inner else n for n in b.nodes]
     assert branch_steps(b.record(), y) == {s: "direct"}
 
 
@@ -292,7 +300,7 @@ def test_no_branch_joins_a_merged_goal():
 
 
 def conflict(x, y, settled):
-    return dict(between=[x, y], subject=text("total"), values=[text("1"), text("2")], resolution=text("1") if settled else None)
+    return dict(between=[x, y], subject=text("total"), values=[text("1", KEY), text("2", KEY2)], resolution=text("1") if settled else None)
 
 
 def test_a_conflict_left_open_and_settled_later():
@@ -306,8 +314,13 @@ def test_a_conflict_left_open_and_settled_later():
     assert b.codes() == []
     b.merge("SELECTED", pairs, conflicts=[conflict(x, y, True)], resolves=first)
     assert b.codes() == []
+    b.nodes.pop()
     b.merge("SELECTED", pairs, resolves=first)
-    assert b.codes() == ["GOAL_MERGED_TWICE"]
+    assert b.codes() == ["CONFLICT_NOT_CARRIED_OVER"]             # entry i settles the first merge's conflict i
+    b.merge("SELECTED", pairs, conflicts=[conflict(x, y, True)], resolves=first)
+    assert "GOAL_MERGED_TWICE" in b.codes()
+    with pytest.raises(Layer3GovernanceError):
+        b.merge("UNRESOLVED", pairs, resolves=first)
 
 
 def test_agreement_that_rests_on_one_source():
@@ -350,6 +363,9 @@ def test_a_workflow_serves_one_branch_and_names_it_by_hash():
     b.merge("SELECTED", [(x, o, {**source, "content_hash": "00" * 32})])
     assert b.codes() == ["SOURCE_UNVERIFIABLE"]
     b.nodes.pop()
+    b.merge("SELECTED", [(x, o, {**source, "node_id": UUID(int=555)})])
+    assert b.codes() == ["SOURCE_UNVERIFIABLE"]                    # out of reach, and not also called missing
+    b.nodes.pop()
     b.outcome(b.branch("other", covers_workflows=[dict(episode_id=EP2, workflow_id=w, content_hash=b.hash(w))]), "USED")
     assert b.codes() == ["WORKFLOW_ON_TWO_BRANCHES"]
 
@@ -363,7 +379,7 @@ def test_a_served_workflow_that_names_the_wrong_hash_or_is_out_of_reach():
     assert b.codes() == ["SERVED_BRANCH_MISMATCH"]
     b = Build()
     b.outcome(b.branch(covers_workflows=[dict(episode_id=EP2, workflow_id=UUID(int=77), content_hash="00" * 32)]), "USED")
-    assert b.codes() == ["WORKFLOW_NOT_FOUND"]
+    assert b.codes() == ["OUTCOME_NOT_DETERMINABLE"]
 
 
 def test_a_late_condition_that_contradicts_the_plan():
@@ -464,7 +480,7 @@ FAILED = dict(status="FAILED", error_type="TIMEOUT", failure_reason="NOT_CAPTURE
 
 @pytest.mark.parametrize("kw", [
     dict(status="FAILED"), dict(status="FAILED", error_type="TIMEOUT"), {**FAILED, "failure_reason": "CAPTURED"},
-    {**FAILED, "error_type": "CANCELLED"}, {**FAILED, "error_type": "OUTCOME_UNKNOWN"},
+    dict(status="COMPLETED", late_result_of=UUID(int=3), retry_of=UUID(int=4)), {**FAILED, "error_type": "OUTCOME_UNKNOWN"},
     {**FAILED, "status": "INTERRUPTED", "error_type": "AUTHORIZATION_DENIED"},
     {**FAILED, "status": "INTERRUPTED", "issued_at": T0, "duration_ms": 1},
     dict(status="COMPLETED", failure_scope="METHOD"), dict(status="COMPLETED", duration_ms=5), dict(status="COMPLETED", issue_index=0),
@@ -486,7 +502,6 @@ def test_every_error_type_can_be_recorded(kind):
 
 
 @pytest.mark.parametrize("make", [
-    lambda b: b.branch(origin="ADDED"),
     lambda b: b.branch(condition="ON_FAILURE_OF"),
     lambda b: b.branch(condition_branch=UUID(int=9)),
     lambda b: b.branch(branch_index=0),
@@ -495,7 +510,12 @@ def test_every_error_type_can_be_recorded(kind):
     lambda b: b.fork(reason_code="because"),
     lambda b: b.outcome(b.branch(), "USED", hitl_event_id=UUID(int=9)),
     lambda b: b.outcome(b.branch(), "USED", "because"),
-    lambda b: b.merge("NONE", [(UUID(int=9), None)] * 2)])
+    lambda b: b.outcome(b.branch(), "USED", None),
+    lambda b: b.merge("NONE", [(UUID(int=9), None)] * 2),
+    lambda b: b.merge("UNRESOLVED", [(UUID(int=8), None), (UUID(int=9), None)], conflicts=[
+        dict(between=[UUID(int=8), UUID(int=9)], subject=text("s"), values=[text("1"), text("1")])]),
+    lambda b: b.merge("UNRESOLVED", [(UUID(int=8), None), (UUID(int=9), None)], conflicts=[
+        dict(between=[UUID(int=8), UUID(int=9)], subject=text("s", None), values=[text("1", KEY), text("2", KEY2)])])])
 def test_shape_that_is_refused(make):
     with pytest.raises(Layer3GovernanceError):
         make(Build())
@@ -556,7 +576,7 @@ def test_audit_events_carry_no_content_reference():
         name, event = L.creation_event(b.get(i), "cia", **({"preceded_by": ()} if i == s else {}))
         assert event.content_hash == b.hash(i) and "store/1" not in event.model_dump_json(), name
     closed = L.WorkflowClosedV4(cia_identifier="cia", workflow_id=b.w, episode_id=EP, final_status="FAILED", status_updated_at=T0,
-                                error_detail=L.for_audit(text("why")))
+                                error_detail=L.for_audit(text("why")), unrecorded_calls=None)
     assert set(closed.error_detail.model_dump()) == {"hash", "salt_id"}
 
 
@@ -586,7 +606,7 @@ def test_null_and_an_empty_list_hash_differently():
 
 
 @pytest.mark.parametrize("error,failed,interrupted", [
-    ("AUTHORIZATION_DENIED", True, False), ("INVALID_INPUT", True, False), ("UNKNOWN", True, False), ("CANCELLED", False, True),
+    ("AUTHORIZATION_DENIED", True, False), ("INVALID_INPUT", True, False), ("UNKNOWN", True, False), ("CANCELLED", True, True),
     ("OUTCOME_UNKNOWN", False, True), ("TIMEOUT", True, True), ("AGENT_ERROR", True, True), ("DEPENDENCY_FAILURE", True, True),
     ("SKILL_ERROR", True, True)])
 def test_every_error_type_has_its_statuses(error, failed, interrupted):
@@ -606,7 +626,163 @@ def test_a_human_decision_names_a_gate_that_concluded():
     b.merge("SELECTED", [(x, b.outcome(x, "USED", "operator_decision", decided_by_kind="HUMAN", hitl_event_id=gate))])
     r = b.record()
     assert verify_shape(r) == []                                  # the gates are out of reach, so nothing is claimed
-    r.concluded_gates = set()
-    assert [f.code for f in verify_shape(r)] == ["GATE_NOT_CONCLUDED"]
-    r.concluded_gates = {gate}
+    for status in ("TIMED_OUT", "ESCALATED", "INVOKED"):              # a gate that timed out means nobody decided
+        r.gates = {gate: status}
+        assert [(f.code, f.detail) for f in verify_shape(r)] == [("NO_HUMAN_DECISION", status)]
+    r.gates = {}
+    assert [f.detail for f in verify_shape(r)] == ["no such gate"]
+    r.gates = {gate: "RESOLVED"}
     assert verify_shape(r) == []
+
+
+# ── rulings on the second reading ───────────────────────────────────────────
+
+def test_a_fallback_that_was_never_needed_is_not_reported():
+    b = Build()
+    f = UUID(int=b.n + 3)
+    x = b.branch("part", fork_id=f, branch_index=0)
+    y = b.branch("spare", fork_id=f, branch_index=1, condition="ON_FAILURE_OF", condition_branch=x)
+    b.add(L.ExecutionFork, fork_kind="ALTERNATIVES", sufficiency="ALL_OF", initial_branches=[x, y])
+    b.step(x)
+    ox, oy = b.outcome(x, "USED"), b.outcome(y, "NOT_RUN", "not_required")
+    b.merge("SELECTED", [(x, ox), (y, oy)])
+    assert b.codes() == []
+    b.nodes.pop()
+    b.nodes = [n.model_copy(update={"condition": L.BranchCondition.ON_SUCCESS_OF}) if n.node_id == y else n for n in b.nodes]
+    b.merge("SELECTED", [(x, ox), (y, oy)])
+    assert b.codes() == ["NEEDED_BRANCH_NOT_USED"]                    # its condition did arise
+
+
+def test_parts_of_one_job_may_share_a_method():
+    for kind, want in (("DIVISION", []), ("ALTERNATIVES", ["METHOD_DECLARED_TWICE"])):
+        b = Build()
+        f = UUID(int=b.n + 3)
+        bs = [b.branch("same tool", fork_id=f, branch_index=i) for i in range(2)]
+        b.add(L.ExecutionFork, fork_kind=kind, sufficiency="ALL_OF", initial_branches=bs)
+        for x in bs:
+            b.outcome(x, "NOT_RUN")
+        assert b.codes() == want
+
+
+def test_a_branch_added_on_request_names_no_trigger_and_a_failure_needs_no_code():
+    b = Build()
+    x = b.branch(origin="ADDED")
+    failed = b.step(x, ok=False)
+    b.outcome(x, "FAILED", None, trigger=dict(subject=failed, status="FAILED"))
+    assert b.codes() == ["ADDED_WITH_NO_TRIGGER"]
+
+
+def test_a_single_approach_can_hang_beneath_a_branch():
+    b = Build()
+    outer = b.branch("outer")
+    x = b.branch("inner", goal_id=b.goal(parent_branch_id=outer))
+    s = b.step(x)
+    assert branch_steps(b.record(), outer) == {s: "nested"}
+
+
+def test_a_fork_serves_one_goal():
+    b = Build()
+    f, bs = b.fork()
+    for x in (*bs, b.branch("late", origin="ADDED", trigger=dict(subject=UUID(int=700), status="FAILED"), fork_id=f, goal_id=b.goal())):
+        b.outcome(x, "NOT_RUN")
+    assert b.codes() == ["FORK_SPANS_GOALS"]
+
+
+def test_an_outcome_written_after_the_merge_is_reported_and_not_judged():
+    b = Build()
+    x = b.branch()
+    b.step(x)
+    b.merge("NONE", [(x, None)], "stream_ended")
+    b.outcome(x, "USED")
+    assert b.codes() == ["DECIDED_AFTER_THE_MERGE"]
+    b.audit[b.nodes[-1].node_id], b.audit[b.nodes[-2].node_id] = b.audit[b.nodes[-2].node_id], b.audit[b.nodes[-1].node_id]
+    assert b.codes() == ["MERGE_OMITS_OUTCOME"]
+
+
+def test_completeness_needs_a_merge_and_no_unrecorded_call():
+    b = Build()
+    x = b.branch()
+    b.step(x)
+    o = b.outcome(x, "USED")
+    assert "no merge" in accounted_for(b.record(), b.g)[1][0]
+    b.merge("SELECTED", [(x, o)])
+    r = b.record()
+    assert accounted_for(r, b.g) == (True, [])
+    for count in (2, None):
+        r.unrecorded_calls[b.w] = count
+        assert not accounted_for(r, b.g)[0]
+    r.unrecorded_calls.clear()                                      # never stated
+    assert not accounted_for(r, b.g)[0]
+
+
+def test_a_search_that_completes_and_finds_nothing_is_a_lesser_finding():
+    b = Build()
+    x = b.branch()
+    b.step(x)
+    b.outcome(x, "FAILED")
+    assert b.codes() == ["FAILED_WITH_EVERY_STEP_COMPLETED"]
+
+
+def test_steps_out_of_reach_contradict_nothing():
+    b = Build()
+    x = b.branch()
+    b.workflow(episode_id=EP2, serves_branch=dict(branch_id=x, content_hash=b.hash(x)))
+    b.outcome(x, "USED")
+    r = b.record()
+    assert [f.code for f in verify_shape(r)] == ["OUTCOME_CONTRADICTS_STEPS"]
+    r.unreachable = {EP2}
+    assert [f.code for f in verify_shape(r)] == ["OUTCOME_NOT_DETERMINABLE"]
+
+
+def test_each_workflow_elsewhere_has_a_source():
+    b = Build()
+    ws = [b.workflow(episode_id=EP2) for _ in range(2)]
+    steps = [b.step(workflow_id=w, episode_id=EP2) for w in ws]
+    x = b.branch(covers_workflows=[dict(episode_id=EP2, workflow_id=w, content_hash=b.hash(w)) for w in ws])
+    o = b.outcome(x, "USED")
+    of = lambda i: dict(episode_id=EP2, node_id=i, content_hash=b.hash(i), audit_head="aa" * 32)
+    b.merge("SELECTED", [(x, o, of(steps[0]))])
+    assert b.codes() == ["SOURCE_MISSING"]
+    b.nodes.pop()
+    b.merge("SELECTED", [(x, o, of(steps[0]), of(ws[1]))])
+    assert b.codes() == []
+
+
+def test_a_late_result_names_the_step_that_was_given_up():
+    b = Build()
+    x = b.branch()
+    first = b.step(x, ok=False, status="INTERRUPTED")
+    b.step(x, late_result_of=first)
+    b.outcome(x, "USED")
+    assert b.codes() == []
+    b.step(x, late_result_of=b.step(x, ok=False))                   # FAILED: that call was seen to end
+    assert b.codes() == ["LATE_RESULT_INVALID"]
+
+
+def test_what_a_writer_refuses_a_verifier_reports():
+    b = Build()
+    x = b.branch()
+    s = b.step(x)
+    o = b.outcome(x, "USED")
+    second = b.get(o).model_copy(update={"node_id": UUID(int=800)})
+    claims = b.get(x).model_copy(update={"node_id": UUID(int=801), "covers_steps": (s,)})
+    for node in (second, claims):
+        with pytest.raises(Layer3GovernanceError):
+            refuse_out_of_place(b.record(), node)
+    late = b.get(x).model_copy(update={"node_id": UUID(int=802)})
+    refuse_out_of_place(b.record(), late)
+    b.merge("SELECTED", [(x, o)])
+    with pytest.raises(Layer3GovernanceError):
+        refuse_out_of_place(b.record(), late)
+
+
+def test_an_interrupted_erasure_can_be_told_from_lost_content():
+    b = Build()
+    s = b.step(input_state=text("a"), output_state=text("b"))
+    _, fields = L.erase_content(b.nodes, b.get(s).input_state)
+    how = dict(cia_identifier="cia", erasure_id=UUID(int=70), erasure_authority="GDPR-Art17", erasure_request_id="r")
+    started = L.Layer3ErasureStarted(**how, started_at=T0, targets=[dict(node_id=i, field=f, hash=h) for i, f, h in fields])
+    assert len(started.targets) > 1 and L.unfinished_erasure(started, []) == started.targets
+    done = [L.Layer3ContentErased(**how, erased_at=T0, **t.model_dump()) for t in started.targets]
+    assert L.unfinished_erasure(started, done[:1]) == started.targets[1:] and L.unfinished_erasure(started, done) == ()
+    assert "store/1" not in started.model_dump_json()

@@ -320,7 +320,8 @@ def test_structure_written_under_8_0_0():
 
 def test_seal_version_cases():
     x = J["seal_versions"]
-    assert [(c["seal_version"], c["reason"], c["takes_a_new_segment"]) for c in x["cases"]] == [
-        (4, None, True), (3, "segment_without_author", False), (1, "structural_node_not_committable", False),
-        (1, "episode_id_not_uuid", False), (1, "structural_node_not_committable", False)]
-    assert [c["report"] for c in x["checks"]] == ["justified", "justified", "unjustified", "unjustified", "unjustified", "justified"]
+    node, author, identifier = "structural_node_not_committable", "segment_without_author", "episode_id_not_uuid"
+    assert [(c["seal_version"], [r["reason"] for r in c["reasons"]], c["takes_a_new_segment"]) for c in x["cases"]] == [
+        (4, [], True), (3, [author], False), (1, [node], False), (1, [identifier], False), (1, [node, author], False)]
+    assert [c["report"] for c in x["checks"]] == [
+        "justified", "justified", "unjustified", "unjustified", "unjustified", "justified", "justified", "unjustified"]

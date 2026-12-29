@@ -66,7 +66,7 @@ committed = commit_segment(store, vault, SegmentRow(
 
 On an Episode's first write under 8.0.0, call `assign_older_authors` once. It gives every older Segment a salted commitment and records that it did so. Their `hash_version` and `leaf_hash` do not change; the version 3 leaf is computed at seal.
 
-It raises `NoStoredAuthor` if any older Segment has no stored author. That Episode is on version 3. `astp.core.seal_version.episode_seal_version(store, episode_id, fix=True)` decides which version an Episode is on, and the shared operations call it before their first write. The answer is stored and never changes. An Episode on version 3 takes structure and no further Segment; one on version 1 takes neither (§5.8.2). Write `reason` and `subjects` to the `CrystallizationDelta` at the seal. Sealed Episodes are left alone.
+It raises `NoStoredAuthor` if any older Segment has no stored author. That Episode is on version 3. `astp.core.seal_version.episode_seal_version(store, episode_id, fix=True)` decides which version an Episode is on, and the shared operations call it before their first write. The answer is stored and never changes. An Episode on version 3 takes structure and no further Segment; one on version 1 takes neither, nor a context entry (§5.8.2). Copy its `reasons` to `seal_version_reasons` on the `CrystallizationDelta` at the seal. Sealed Episodes are left alone.
 
 ## 6. Sealing
 
@@ -89,6 +89,8 @@ The order is fixed: the intent is ledgered and the target stops being served, in
 - **Report the reach.** `author_erasure_reach` says whether a Segment's hash is still open to guessing. Tell the person who asked, together with the limits in §4.9.6.
 - **Erase the link from identifier to person as well.** The protocol cannot see it.
 
+`erase_author` takes the witness records of nodes the author wrote. Store each result as `author_check`, clear those marked `self` with `clear_self_witness`, and store any later one as `not_possible`.
+
 After erasure an integrity check still passes. The author check reads "erased", never "failed" (G-43).
 
 ## 8. Codicils
@@ -103,10 +105,10 @@ Write the intent before the first store write, with the hashes §12.6 names. The
 
 - a write that was refused is `NOT_PERFORMED`, never `COMPLETE`;
 - a write whose result is unknown is `FAILED`, and recovery decides once the window has passed;
-- a writer stops when the provisional window closes, because recovery may start then;
+- a writer sends nothing after `may_write_store` says no. That is before the window closes, by the store's request timeout and the clock difference, because a request already sent can still land;
 - a `reason` is a documented code, never an exception message, which may hold content.
 
-`recovery_action` and `is_recovery_candidate` make the §12.7 decisions. If the coordinator loses entries, record a gap that starts at `coordinator_loss_gap_start`, not at the time of the loss.
+`recovery_action` and `is_recovery_candidate` make the §12.7 decisions. Entries from before 8.0.0 need `is_older_recovery_candidate`; the other test would select completed ones. If the coordinator loses entries, record a gap that starts at `coordinator_loss_gap_start`, not at the time of the loss.
 
 ## 10. Human gates
 
@@ -118,10 +120,13 @@ The text can be erased once the gate is concluded. The decision, its time and it
 
 Write nodes at `schema_version` `4.0.0`. Moving to it is required. Recording the shape is not: declare `shape_capture` `NOT_RECORDED` until your runner writes every fork, outcome and merge. A false `RECORDED` is worse than an honest `NOT_RECORDED`.
 
-- Commit content with `commit_content` and a fresh salt for each field. A retry's `input_state` reuses the first attempt's salt, which is what lets a reader see that the input was the same.
+- Commit content with `commit_content` and a fresh salt for each field. For a nested field pass its path, such as `conditions[0].value`. Never let two `ref`s share stored bytes. A retry's `input_state` reuses the first attempt's salt, which is what lets a reader see that the input was the same.
 - Write a fork together with all of its first branches, **before** any of them runs. A branch written afterwards is still kept, and is reported as retroactive.
 - Leave a time NULL if you did not observe it. Never fill one in from another.
 - Use `SEQUENTIAL` only where the later step really had to wait.
+- A branch that splits declares a goal of its own beneath it (`parent_branch_id`), even for a single approach.
+- Erase with `LAYER3_ERASURE_STARTED` first and `LAYER3_CONTENT_ERASED` last. `unfinished_erasure` says what is left.
+- Close a workflow with `unrecorded_calls`. Write 0 only if every call has a step, and NULL if you do not know.
 - When a call fails, record the step with its cause. If nobody captured the cause, say so in `failure_reason`.
 
 ## 12. Cutover order

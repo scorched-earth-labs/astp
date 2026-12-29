@@ -25,7 +25,7 @@ forks, outcomes and merges. What a verifier concludes from them is in
 import json
 from datetime import datetime
 from enum import Enum
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Any, Callable, Iterable, List, Optional, Tuple
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -72,8 +72,9 @@ def content_bytes(content: Any) -> bytes:
 
 
 def commit_content(node_type: str, field: str, content: Any, *, salt: Optional[bytes], ref: Optional[str] = None) -> Committed:
-    """``salt=None`` is the plain form. It is only for content the caller knows
-    holds no personal data, so there is no default."""
+    """``field`` is the path that an erasure event names: ``input_state``, or for a
+    nested one ``conditions[0].value``. ``salt=None`` is the plain form. It is only
+    for content the caller knows holds no personal data, so there is no default."""
     head, body = [(STRING, node_type), (STRING, field)], (BYTES, content_bytes(content))
     if salt is None:
         return Committed(hash=hash_fields(LAYER3_CONTENT_V1, head + [body]), ref=ref)
@@ -124,7 +125,7 @@ MergeResolution = _enum("MergeResolution", "SELECTED COMBINED NONE UNRESOLVED")
 
 # any other error_type goes with either status
 _ERROR_STATUS = {"UNKNOWN": "FAILED", "AUTHORIZATION_DENIED": "FAILED", "INVALID_INPUT": "FAILED",
-                 "CANCELLED": "INTERRUPTED", "OUTCOME_UNKNOWN": "INTERRUPTED"}
+                 "OUTCOME_UNKNOWN": "INTERRUPTED"}
 
 
 # ── parts of a node ─────────────────────────────────────────────────────────
@@ -168,12 +169,13 @@ class Source(_Record):
 class MergeInput(_Record):
     branch_id: UUID
     outcome_id: Optional[UUID] = None
-    source: Optional[Source] = None
+    sources: Tuple[Source, ...] = ()           # one for each of the branch's workflows in another Episode
 
 
 class Conflict(_Record):
     """``values`` holds one value for each branch in ``between``, in that order.
-    A NULL ``resolution`` was left open."""
+    Every commitment here is salted, and each value under a salt of its own: equal
+    ones would show which branches agreed. A NULL ``resolution`` was left open."""
     between: Tuple[UUID, ...]
     subject: Committed
     values: Tuple[Committed, ...]
@@ -229,6 +231,7 @@ class ExecutionNodeV4(Layer3Node):
     batch_id: Optional[UUID] = None
     issue_index: Optional[int] = None
     retry_of: Optional[UUID] = None
+    late_result_of: Optional[UUID] = None      # the INTERRUPTED step whose call this result belongs to
     depends_on: Optional[Tuple[Dependency, ...]] = None
     depends_on_complete: Optional[bool] = None
     descriptor_hash: Optional[str] = None
@@ -272,6 +275,7 @@ class ExecutionGoal(_ShapeNode):
     statement: Committed
     required: bool
     constraints: Optional[Committed] = None
+    parent_branch_id: Optional[UUID] = None    # the branch that split into this goal
 
 
 class ExecutionBranch(_ShapeNode):
@@ -296,7 +300,6 @@ class ExecutionFork(_ShapeNode):
     fork_kind: ForkKind
     sufficiency: Sufficiency
     forked_from: Tuple[UUID, ...] = ()
-    parent_branch_id: Optional[UUID] = None
     initial_branches: Tuple[UUID, ...]
     reason_code: Optional[str] = None
     reason_text: Optional[Committed] = None
@@ -309,7 +312,7 @@ class BranchOutcome(_ShapeNode):
     decided_by_kind: DecidedBy
     hitl_event_id: Optional[UUID] = None
     trigger: Optional[Trigger] = None
-    reason_code: str
+    reason_code: Optional[str] = None          # required unless a trigger is given
     reason_text: Optional[Committed] = None
     evidence: Tuple[UUID, ...] = ()
 
@@ -322,7 +325,7 @@ class ExecutionMerge(_ShapeNode):
     resolution: MergeResolution
     conflicts: Tuple[Conflict, ...] = ()
     trigger: Optional[Trigger] = None
-    reason_code: str
+    reason_code: Optional[str] = None          # required unless a trigger is given
     reason_text: Optional[Committed] = None
 
 
@@ -367,6 +370,8 @@ def _check_step(n: ExecutionNodeV4) -> None:
         _refuse("issue_index is a position in a batch")
     if n.retry_of == n.node_id:
         _refuse("a step cannot retry itself")
+    if n.late_result_of is not None and (n.late_result_of == n.node_id or n.retry_of is not None):
+        _refuse("a late result belongs to an earlier step, and is not a retry of it")
     if n.depends_on is None and n.depends_on_complete is not None:
         _refuse("depends_on_complete describes a depends_on list, which is not stated")
 
@@ -379,8 +384,6 @@ def _check_skill(n: SkillInvocationV4) -> None:
 def _check_branch(n: ExecutionBranch) -> None:
     if (n.condition is BranchCondition.ALWAYS) != (n.condition_branch is None) or n.condition_branch == n.node_id:
         _refuse("condition_branch names another branch, and is given unless the condition is ALWAYS")
-    if n.origin is BranchOrigin.ADDED and n.trigger is None:
-        _refuse("an ADDED branch names the step and status that led to it")
     if (n.origin is BranchOrigin.INITIAL and n.fork_id is not None) != (n.branch_index is not None):
         _refuse("branch_index is the position of an INITIAL branch on a fork; any other branch has none")
     if len(set(n.covers_steps)) != len(n.covers_steps) or len({w.workflow_id for w in n.covers_workflows}) != len(n.covers_workflows):
@@ -395,22 +398,33 @@ def _check_fork(n: ExecutionFork) -> None:
     _check_code(n.reason_code, REASON_CODES, "reason_code")
 
 
+def _check_reason(n) -> None:
+    if n.reason_code is None and n.trigger is None:
+        _refuse("a decision gives a reason_code, a trigger or both")
+    _check_code(n.reason_code, REASON_CODES, "reason_code")
+
+
 def _check_outcome(n: BranchOutcome) -> None:
     if n.hitl_event_id is not None and n.decided_by_kind is not DecidedBy.HUMAN:
         _refuse("a gate is named only where a human decided")
-    _check_code(n.reason_code, REASON_CODES, "reason_code")
+    _check_reason(n)
 
 
 def _check_merge(n: ExecutionMerge) -> None:
     ids = [b.branch_id for b in n.branches]
     if len(set(ids)) != len(ids) or n.resolves == n.node_id:
         _refuse("a merge lists each branch once and does not resolve itself")
+    if n.resolves is not None and n.resolution is MergeResolution.UNRESOLVED:
+        _refuse("a merge that settles another is not itself UNRESOLVED")
     for c in n.conflicts:
         if len(c.between) < 2 or len(set(c.between)) != len(c.between) or len(c.values) != len(c.between) or not set(c.between) <= set(ids):
             _refuse("a conflict keeps one value for each of at least two of the merge's branches")
         if c.resolution is None and n.resolution is not MergeResolution.UNRESOLVED:
             _refuse("a conflict left open makes the merge UNRESOLVED")
-    _check_code(n.reason_code, REASON_CODES, "reason_code")
+        salts = [v.salt_id for v in c.values]
+        if None in (c.subject.salt_id, *salts, c.resolution.salt_id if c.resolution else "") or len(set(salts)) != len(salts):
+            _refuse("the commitments of a conflict are salted, and each value under a salt of its own")
+    _check_reason(n)
 
 
 _CHECKS: "dict[str, Callable]" = {
@@ -484,8 +498,11 @@ def _clear(value: Any, hit: Callable[[Committed], bool], path: str, found: List[
 
 def erase_content(nodes: List[Layer3Node], target: Committed) -> Tuple[List[Layer3Node], List[Tuple[UUID, str, str]]]:
     """Clear every ``ref`` that depends on the target's salt, or on its hash if it
-    is plain. Returns the nodes, and ``(node_id, field, hash)`` for each audit
-    event to write. The caller destroys the content and the salt."""
+    is plain. Returns the nodes, and ``(node_id, field, hash)`` for each field.
+
+    The order is that of SPEC §21 §14: write ``LAYER3_ERASURE_STARTED`` with these
+    fields, destroy the salt, destroy the content, store the nodes returned here,
+    then write one ``LAYER3_CONTENT_ERASED`` for each field."""
     def hit(c: Committed) -> bool:
         return c.salt_id == target.salt_id and (target.salt_id is not None or c.hash == target.hash)
     out, events = [], []
@@ -527,6 +544,7 @@ class _Created(_Event):
 class GoalDeclared(_Created):
     goal_id: UUID
     required: bool
+    parent_branch_id: Optional[UUID] = None
 
 
 class ExecutionBranchDeclared(_Created):
@@ -541,7 +559,6 @@ class ExecutionBranchDeclared(_Created):
 
 class ExecutionForkDeclared(_Created):
     fork_id: UUID
-    parent_branch_id: Optional[UUID] = None
     initial_branches: Tuple[UUID, ...]
 
 
@@ -550,7 +567,7 @@ class BranchOutcomeRecorded(_Created):
     branch_id: UUID
     state: OutcomeState
     decided_by_kind: DecidedBy
-    reason_code: str
+    reason_code: Optional[str] = None
 
 
 class ExecutionMerged(_Created):
@@ -558,7 +575,7 @@ class ExecutionMerged(_Created):
     goal_id: UUID
     resolution: MergeResolution
     resolves: Optional[UUID] = None
-    reason_code: str
+    reason_code: Optional[str] = None
 
 
 class ExecutionRecordedV4(_Created):
@@ -576,10 +593,29 @@ class WorkflowClosedV4(_Event):
     final_status: WorkflowStatus
     status_updated_at: datetime
     error_detail: Optional[ContentCommitment] = None
+    unrecorded_calls: Optional[int]            # issued calls with no step; None is "not known", and is said, not defaulted
+
+
+class ErasureTarget(_Record):
+    node_id: UUID
+    field: str
+    hash: str
+
+
+class Layer3ErasureStarted(_Record):
+    """Written before anything is destroyed. It is what tells an interrupted
+    erasure from lost content, and what a repeat works from."""
+    cia_identifier: str
+    erasure_id: UUID
+    targets: Tuple[ErasureTarget, ...]
+    started_at: datetime
+    erasure_authority: str
+    erasure_request_id: str
 
 
 class Layer3ContentErased(_Record):
     cia_identifier: str
+    erasure_id: UUID
     node_id: UUID
     field: str
     hash: str
@@ -602,3 +638,9 @@ def creation_event(node: Layer3Node, cia_identifier: str, **extra) -> Tuple[str,
     values = {f: getattr(node, f) for f in model.model_fields if hasattr(node, f)}
     return name, model(**{**values, own_id: node.node_id, "content_hash": compute_layer3_content_hash_v4(node),
                           "cia_identifier": cia_identifier, **extra})
+
+
+def unfinished_erasure(started: Layer3ErasureStarted, erased: Iterable[Layer3ContentErased]) -> Tuple[ErasureTarget, ...]:
+    """The fields of a started erasure that have no ``LAYER3_CONTENT_ERASED`` yet."""
+    done = {(e.node_id, e.field) for e in erased if e.erasure_id == started.erasure_id}
+    return tuple(t for t in started.targets if (t.node_id, t.field) not in done)

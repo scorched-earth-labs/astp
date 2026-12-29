@@ -26,7 +26,7 @@ from uuid import UUID
 
 from astp.core.layer3_v4 import (
     BranchCondition, BranchOrigin, BranchOutcome, DependencyKind, ExecutionBranch, ExecutionFork, ExecutionGoal, ExecutionMerge,
-    ExecutionNodeV4, Layer3Node, MergeResolution, OutcomeState, ShapeCapture, Sufficiency, WorkflowDeclarationV4,
+    ExecutionNodeV4, ForkKind, Layer3Node, MergeResolution, OutcomeState, ShapeCapture, Sufficiency, WorkflowDeclarationV4,
     compute_layer3_content_hash_v4, same_content)
 from astp.core.workflow_execution import ExecutionStatus, Layer3GovernanceError, WorkflowStatus
 
@@ -50,7 +50,9 @@ class ShapeRecord:
     nodes: List[Layer3Node]
     stored_hashes: Dict[UUID, str] = field(default_factory=dict)
     audit: Dict[UUID, Position] = field(default_factory=dict)
-    concluded_gates: Optional[Set[UUID]] = None            # None: the verifier cannot reach the gates, so none is judged
+    gates: Optional[Dict[UUID, str]] = None                # each gate's status; None: out of reach, so none is judged
+    unrecorded_calls: Dict[UUID, Optional[int]] = field(default_factory=dict)     # from WORKFLOW_CLOSED, by workflow
+    unreachable: Set[UUID] = field(default_factory=set)    # Episodes whose steps the verifier could not read
 
     def __post_init__(self) -> None:
         def of(kind):
@@ -90,11 +92,10 @@ def branch_steps(r: ShapeRecord, branch_id: UUID, _seen: Optional[Set[UUID]] = N
         return {}
     seen.add(branch_id)
     b, out = r.branches[branch_id], {}
-    for fork in r.forks.values():
-        if fork.parent_branch_id == branch_id:
-            for inner in r.branches.values():
-                if inner.fork_id == fork.node_id:
-                    out.update({s: "nested" for s in branch_steps(r, inner.node_id, seen)})
+    for goal in r.goals.values():
+        if goal.parent_branch_id == branch_id:
+            for inner in r.goal_branches(goal.node_id):
+                out.update({s: "nested" for s in branch_steps(r, inner.node_id, seen)})
     for w, how in _workflows_of(r, b).items():
         out.update({s.node_id: "served" if how == "serves" else "retroactive" for s in r.steps.values() if s.workflow_id == w})
     out.update({s: "retroactive" for s in b.covers_steps})
@@ -137,6 +138,8 @@ def accounted_for(r: ShapeRecord, goal_id: UUID) -> Tuple[bool, List[str]]:
     branches = r.goal_branches(goal_id)
     if not branches:
         why.append("the goal has no declared branch")
+    if not any(m.goal_id == goal_id for m in r.merges.values()):
+        why.append("the goal has no merge, so a branch can still be added")
     involved = {goal.workflow_id} | {b.workflow_id for b in branches}
     for b in branches:
         involved |= set(_workflows_of(r, b)) | {r.steps[s].workflow_id for s in branch_steps(r, b.node_id) if s in r.steps}
@@ -148,7 +151,9 @@ def accounted_for(r: ShapeRecord, goal_id: UUID) -> Tuple[bool, List[str]]:
         if w not in r.workflows or r.workflows[w].shape_capture is not ShapeCapture.RECORDED:
             why.append(f"workflow {w} does not declare RECORDED")
         elif r.workflows[w].status in (WorkflowStatus.DECLARED, WorkflowStatus.IN_PROGRESS):
-            why.append(f"workflow {w} is still open, so a branch can be added")
+            why.append(f"workflow {w} is still open")
+        elif r.unrecorded_calls.get(w) != 0:
+            why.append(f"workflow {w} does not state that every call it issued has a step")
     claimed = {s for b in r.branches.values() for s in branch_steps(r, b.node_id)}
     for s in r.steps.values():
         if s.workflow_id in involved and s.node_id not in claimed:
@@ -156,18 +161,36 @@ def accounted_for(r: ShapeRecord, goal_id: UUID) -> Tuple[bool, List[str]]:
     return not why, why
 
 
-def transient_faults(r: ShapeRecord) -> List[Tuple[UUID, UUID]]:
-    """(failed step, retry) where the same input later worked. Never declared by a writer."""
+def succeeded_on_retry(r: ShapeRecord) -> List[Tuple[UUID, UUID]]:
+    """(step, retry) where the same input succeeded on retry, on the same branch.
+    It names no cause: a retry on another branch may have used another method."""
+    covered = {s: b.node_id for b in r.branches.values() for s in b.covers_steps}
+    on = lambda s: s.branch_id or covered.get(s.node_id)
     return [(s.retry_of, s.node_id) for s in r.steps.values()
             if s.status is ExecutionStatus.COMPLETED and s.retry_of in r.steps
             and r.steps[s.retry_of].status is not ExecutionStatus.COMPLETED
+            and on(s) is not None and on(s) == on(r.steps[s.retry_of])
             and same_content(s.input_state, r.steps[s.retry_of].input_state)]
+
+
+def refuse_out_of_place(r: ShapeRecord, node: Layer3Node) -> None:
+    """What a writer refuses because of what is already stored: a second outcome,
+    a step or workflow claimed twice, and a branch on a merged goal. A verifier
+    that finds one in a record reports it."""
+    if isinstance(node, BranchOutcome) and r.outcome_of(node.branch_id) is not None:
+        raise Layer3GovernanceError("a branch has one outcome")
+    if isinstance(node, ExecutionBranch):
+        if any(m.goal_id == node.goal_id for m in r.merges.values()):
+            raise Layer3GovernanceError("the goal already has a merge")
+        after = ShapeRecord([*r.nodes, node])
+        if _membership_findings(after) != _membership_findings(r):
+            raise Layer3GovernanceError("a step or workflow belongs to one branch")
 
 
 def _shared_sources(r: ShapeRecord, m: ExecutionMerge) -> List[Tuple[UUID, UUID]]:
     needs = {}
     for i in m.branches:
-        o = r.outcome_of(i.branch_id)
+        o = r.outcomes.get(i.outcome_id)                    # what the merge judged, not what was written after it
         if o is not None and o.state in (OutcomeState.USED, OutcomeState.DISCARDED):
             found, todo = set(), list(branch_steps(r, i.branch_id))
             while todo:                                     # through every step a source itself depends on
@@ -189,18 +212,30 @@ def _outcome_findings(r: ShapeRecord, b: ExecutionBranch) -> List[Finding]:
     if len(steps) < len(listed):
         return out + [Finding("STEP_NOT_FOUND", b.node_id)]
     # work in another Episode may be out of reach; its absence contradicts nothing
-    if any(w not in r.workflows for w in _workflows_of(r, b)):
-        return out + [Finding("WORKFLOW_NOT_FOUND", b.node_id)]
+    for w in _workflows_of(r, b):
+        if w not in r.workflows or r.workflows[w].episode_id in r.unreachable:
+            return out + [Finding("OUTCOME_NOT_DETERMINABLE", b.node_id, str(w))]
     for o in made:
-        if o.hitl_event_id is not None and r.concluded_gates is not None and o.hitl_event_id not in r.concluded_gates:
-            out.append(Finding("GATE_NOT_CONCLUDED", o.node_id, str(o.hitl_event_id)))
-        wrong = {OutcomeState.USED: not any(s.output_state for s in steps),
-                 OutcomeState.FAILED: all(s.status is ExecutionStatus.COMPLETED for s in steps),
-                 OutcomeState.NOT_RUN: bool(steps)}
-        wrong[OutcomeState.DISCARDED] = wrong[OutcomeState.REJECTED] = wrong[OutcomeState.USED]
+        if o.hitl_event_id is not None and r.gates is not None and r.gates.get(o.hitl_event_id) != "RESOLVED":
+            out.append(Finding("NO_HUMAN_DECISION", o.node_id, r.gates.get(o.hitl_event_id, "no such gate")))
+        no_output = not any(s.output_state for s in steps)
+        wrong = {OutcomeState.USED: no_output, OutcomeState.DISCARDED: no_output, OutcomeState.REJECTED: no_output,
+                 OutcomeState.FAILED: not steps, OutcomeState.NOT_RUN: bool(steps)}
         if wrong.get(o.state, False):
             out.append(Finding("OUTCOME_CONTRADICTS_STEPS", o.node_id, o.state.value))
+        elif o.state is OutcomeState.FAILED and all(s.status is ExecutionStatus.COMPLETED for s in steps):
+            out.append(Finding("FAILED_WITH_EVERY_STEP_COMPLETED", o.node_id))      # as when a search finds nothing
     return out
+
+
+def _did_not_arise(b: ExecutionBranch, states: Dict[UUID, Optional[OutcomeState]]) -> bool:
+    """Whether the condition of a branch is shown not to have come about."""
+    first = states.get(b.condition_branch)
+    if first is None:
+        return False
+    if b.condition is BranchCondition.ON_FAILURE_OF:
+        return first is not OutcomeState.FAILED
+    return first not in (OutcomeState.USED, OutcomeState.DISCARDED, OutcomeState.REJECTED)
 
 
 def _merge_findings(r: ShapeRecord, m: ExecutionMerge) -> List[Finding]:
@@ -210,7 +245,7 @@ def _merge_findings(r: ShapeRecord, m: ExecutionMerge) -> List[Finding]:
         if b.node_id not in listed:
             late = r.before(m.node_id, b.node_id)
             out.append(Finding("BRANCH_AFTER_MERGE" if late else "MERGE_OMITS_BRANCH", m.node_id, str(b.node_id)))
-    states = []
+    states: Dict[UUID, Optional[OutcomeState]] = {}
     for i in m.branches:
         b = r.branches.get(i.branch_id)
         if b is None or b.goal_id != m.goal_id:
@@ -219,21 +254,31 @@ def _merge_findings(r: ShapeRecord, m: ExecutionMerge) -> List[Finding]:
         o = r.outcomes.get(i.outcome_id) if i.outcome_id else None
         if i.outcome_id and (o is None or o.branch_id != b.node_id):
             out.append(Finding("MERGE_NAMES_WRONG_OUTCOME", m.node_id, str(b.node_id)))
-        states.append(o.state if o else None)
-        elsewhere = any(w.episode_id != m.episode_id for w in b.covers_workflows) or any(
-            r.workflows[w].episode_id != m.episode_id for w in _workflows_of(r, b) if w in r.workflows)
-        if i.source is None:
-            if elsewhere:
-                out.append(Finding("SOURCE_MISSING", m.node_id, str(b.node_id)))
-        else:
-            n = r.steps.get(i.source.node_id) or r.workflows.get(i.source.node_id)
-            if n is None or n.episode_id != i.source.episode_id or compute_layer3_content_hash_v4(n) != i.source.content_hash:
-                out.append(Finding("SOURCE_UNVERIFIABLE", m.node_id, str(b.node_id)))
-        fork = r.forks.get(b.fork_id) if b.fork_id else None
-        if (fork is not None and fork.sufficiency is Sufficiency.ALL_OF and states[-1] is not OutcomeState.USED
-                and m.resolution in (MergeResolution.SELECTED, MergeResolution.COMBINED)):
-            out.append(Finding("NEEDED_BRANCH_NOT_USED", m.node_id, str(b.node_id)))
-    used = states.count(OutcomeState.USED)
+        states[b.node_id] = o.state if o else None
+        written = r.outcome_of(b.node_id)
+        if i.outcome_id is None and written is not None:
+            earlier = r.before(written.node_id, m.node_id)
+            out.append(Finding("MERGE_OMITS_OUTCOME" if earlier else "DECIDED_AFTER_THE_MERGE", m.node_id, str(b.node_id)))
+        elsewhere = {w.workflow_id for w in b.covers_workflows if w.episode_id != m.episode_id} | {
+            w for w in _workflows_of(r, b) if w in r.workflows and r.workflows[w].episode_id != m.episode_id}
+        unmatched = 0
+        for source in i.sources:
+            n = r.steps.get(source.node_id) or r.workflows.get(source.node_id)
+            if n is None or n.episode_id != source.episode_id or compute_layer3_content_hash_v4(n) != source.content_hash:
+                out.append(Finding("SOURCE_UNVERIFIABLE", m.node_id, str(source.node_id)))
+            workflow = getattr(n, "workflow_id", source.node_id)
+            unmatched += n is None and workflow not in elsewhere
+            elsewhere.discard(workflow)
+        if len(elsewhere) > unmatched:                      # a source out of reach may be the one for any of them
+            out.append(Finding("SOURCE_MISSING", m.node_id, str(b.node_id)))
+    if m.resolution in (MergeResolution.SELECTED, MergeResolution.COMBINED):
+        for b_id, state in states.items():
+            b = r.branches[b_id]
+            fork = r.forks.get(b.fork_id) if b.fork_id else None
+            if (fork is not None and fork.sufficiency is Sufficiency.ALL_OF and state is not OutcomeState.USED
+                    and not (b.condition is not BranchCondition.ALWAYS and _did_not_arise(b, states))):
+                out.append(Finding("NEEDED_BRANCH_NOT_USED", m.node_id, str(b_id)))
+    used = list(states.values()).count(OutcomeState.USED)
     agrees = {MergeResolution.SELECTED: used == 1, MergeResolution.COMBINED: used >= 2, MergeResolution.NONE: used == 0,
               MergeResolution.UNRESOLVED: True}
     if not agrees[m.resolution]:
@@ -252,10 +297,15 @@ def _goal_findings(r: ShapeRecord, goal_id: UUID) -> List[Finding]:
             earlier = r.merges.get(m.resolves)
             if earlier is None or earlier.goal_id != goal_id or earlier.resolution is not MergeResolution.UNRESOLVED:
                 out.append(Finding("RESOLVES_NOTHING_OPEN", m.node_id))
+            elif [c.between for c in m.conflicts[:len(earlier.conflicts)]] != [c.between for c in earlier.conflicts]:
+                out.append(Finding("CONFLICT_NOT_CARRIED_OVER", m.node_id))
     # One method is one branch, so a second branch by the same method is odd in
     # itself, and worse where it calls a fallback what was planned to run always.
     branches = r.goal_branches(goal_id)
     for a, b in combinations(branches, 2):
+        fork = r.forks.get(a.fork_id) if a.fork_id is not None and a.fork_id == b.fork_id else None
+        if fork is not None and fork.fork_kind is ForkKind.DIVISION:
+            continue                                        # parts of one job may share a tool and settings
         same = same_content(a.method_key, b.method_key)
         if same is False:
             continue
@@ -301,12 +351,21 @@ def _reference_findings(r: ShapeRecord) -> List[Finding]:
             b = r.branches.get(b_id)
             if b is None or b.fork_id != f.node_id or b.origin is not BranchOrigin.INITIAL or b.branch_index != i:
                 out.append(Finding("FORK_INCOMPLETE", f.node_id, str(b_id)))
+        if len({b.goal_id for b in r.branches.values() if b.fork_id == f.node_id}) > 1:
+            out.append(Finding("FORK_SPANS_GOALS", f.node_id))
     for s in r.steps.values():
         if s.retry_of is not None:
             first = r.steps.get(s.retry_of)
             if first is None or first.workflow_id != s.workflow_id or first.status is ExecutionStatus.COMPLETED:
                 out.append(Finding("RETRY_INVALID", s.node_id))
+        if s.late_result_of is not None:
+            first = r.steps.get(s.late_result_of)
+            if (first is None or (first.workflow_id, first.branch_id) != (s.workflow_id, s.branch_id)
+                    or first.status is not ExecutionStatus.INTERRUPTED):
+                out.append(Finding("LATE_RESULT_INVALID", s.node_id))
     for b in r.branches.values():
+        if b.origin is BranchOrigin.ADDED and b.trigger is None:
+            out.append(Finding("ADDED_WITH_NO_TRIGGER", b.node_id))
         for w in b.covers_workflows:
             n = r.workflows.get(w.workflow_id)
             if n is not None and (n.episode_id != w.episode_id or compute_layer3_content_hash_v4(n) != w.content_hash):

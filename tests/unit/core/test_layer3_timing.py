@@ -49,19 +49,27 @@ HOST = declared(start="host")
 def test_finished_before_from_the_writer_s_view():
     def ask(d=SAME, written=10, issued=10, status="COMPLETED", db=None):
         return M.finished_before(step(1, d, written=written, status=status), step(2, db or d, issued=issued))
-    assert ask() == "writer"
-    assert ask(written=11) is None and ask(status="INTERRUPTED") is None and ask(status="FAILED") == "writer"
-    assert ask(d=declared(before=False)) is None and ask(issued=None) is None
-    assert ask(d=HOST) is None                                       # true, and not testable, so read as false
-    assert ask(d=declared(start="host", bounds=[("writer", "host", 5)])) == "writer"
+    assert ask() is None and ask(written=9) == "writer_declared"      # equal times order nothing
+    assert ask(written=11) is None and ask(written=9, status="INTERRUPTED") is None and ask(written=9, status="FAILED") == "writer_declared"
+    assert ask(d=declared(before=False), written=9) is None and ask(issued=None, written=9) is None
+    assert ask(d=HOST, written=9) == "writer_declared"               # not testable: it stands, and is labelled
     assert M.finished_before(step(1, None, written=1), step(2, SAME, issued=9)) is None
     assert M.finished_before(step(1, SAME, written=1), step(2, None, issued=9)) is None
+
+
+def test_a_declaration_is_tested_where_the_step_has_both_times():
+    a = step(1, SAME, written=9)
+    assert M.finished_before(a, step(2, SAME, issued=10, started=12)) == "writer_tested"
+    wrong = step(2, SAME, issued=10, started=8)
+    assert M.issue_before_start(wrong) == "contradicted" and M.finished_before(a, wrong) is None
+    assert M.issue_before_start(step(2, HOST, issued=10, started=8)) == "declared"        # two clocks and no bound
+    assert M.issue_before_start(step(2, None, issued=10, started=8)) is None
 
 
 def test_finished_before_from_execution_times():
     def ask(d, finished, started):
         return M.finished_before(step(1, d, finished=finished, written=99), step(2, d, started=started, issued=0))
-    assert ask(HOST, 10, 10) == "execution" and ask(HOST, 11, 10) is None and ask(HOST, None, 10) is None
+    assert ask(HOST, 9, 10) == "execution" and ask(HOST, 10, 10) is None and ask(HOST, None, 10) is None
     assert ask(SAME, 10, 20) is None                                 # two clocks and no bound
     bounded = declared(bounds=[("host", "writer", 5)])
     assert ask(bounded, 10, 16) == "execution" and ask(bounded, 10, 15) is None

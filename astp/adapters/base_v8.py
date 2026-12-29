@@ -129,7 +129,8 @@ class RecordStoreV8(ABC):
 
     @abstractmethod
     def fix_seal_version(self, episode_id: UUID, value: SealVersion) -> SealVersion:
-        """Store it if there is none. Returns the one in force. It never changes."""
+        """Store it if there is none, as one compare-and-set, so that two first
+        writes agree. Returns the one in force. It never changes."""
 
     @abstractmethod
     def uncommittable_nodes(self, episode_id: UUID) -> List[str]:
@@ -188,7 +189,12 @@ class RecordStoreV8(ABC):
         salt so that no later record can use it, and clear the target as
         ``clear_target`` does, so that nothing listed is served from here on.
         ``author`` is given for an ``author`` job and is not stored. False, and no
-        write, if that author wrote anything the job does not list."""
+        write, if that author wrote anything the job does not list.
+
+        A store that holds witness records also writes each of ``author_checks`` to
+        its record as ``author_check``, clears those marked ``self``
+        (``witness_v3.clear_self_witness``), and from then on stores any new record
+        on a node by that author with ``not_possible``."""
 
     @abstractmethod
     def clear_target(self, job: ErasureJob) -> None:

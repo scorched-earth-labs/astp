@@ -18,12 +18,13 @@ from uuid import UUID
 
 import pytest
 
-from astp.core.ledger_v2 import (consultation_landed, episode_status_landed, recovery_action_without_hash,
+from astp.core.ledger_v2 import (is_older_recovery_candidate, consultation_landed, episode_status_landed, recovery_action_without_hash,
                                  LedgerEntry, LedgerGap, coordinator_loss_gap_start, is_recovery_candidate, may_change_status,
                                  may_write_store, recovery_action, status_shows, verifier_conclusion)
 
 T = datetime(2027, 1, 1, tzinfo=timezone.utc)
 WINDOW = timedelta(hours=1)
+MARGIN = dict(request_timeout=timedelta(minutes=8), clock_difference=timedelta(minutes=2))
 A, B = "aa" * 32, "bb" * 32
 
 
@@ -51,8 +52,8 @@ def test_inconsistent_entries_are_refused(status, kw):
         entry(status, **kw)
 
 
-def candidate(e, hours, tier=1, unresolved=()):
-    return is_recovery_candidate(e, tier=tier, now=T + timedelta(hours=hours), window=WINDOW, unresolved_reasons=unresolved)
+def candidate(e, hours, tier=1):
+    return is_recovery_candidate(e, tier=tier, now=T + timedelta(hours=hours), window=WINDOW)
 
 
 def test_recovery_candidates():
@@ -61,7 +62,9 @@ def test_recovery_candidates():
     assert not candidate(entry("COMPLETE"), 2)
     assert not candidate(entry("NOT_PERFORMED"), 2)      # completed_at is NULL here: selecting on it would replay this
     assert candidate(entry("FAILED"), 2)
-    assert not candidate(entry("FAILED", reason="hash_mismatch"), 2, unresolved=["hash_mismatch"])
+    assert not candidate(entry("FAILED", reason="hash_mismatch", unresolved=True), 2)
+    with pytest.raises(ValueError):
+        entry(unresolved=True)
 
 
 def test_a_running_recovery_is_not_a_candidate_until_it_stalls():
@@ -110,9 +113,12 @@ def test_a_superseded_recovery_cannot_conclude():
 
 
 def test_a_late_writer_may_not_write_once_a_recovery_may_start():
-    for minutes in (0, 59, 60, 61, 600):
+    for minutes in (0, 50, 51, 59, 60, 61, 600):
         now = T + timedelta(minutes=minutes)
-        assert may_write_store(attempt_started_at=T, now=now, window=WINDOW) != is_recovery_candidate(entry(), tier=1, now=now, window=WINDOW)
+        sent = may_write_store(attempt_started_at=T, now=now, window=WINDOW, **MARGIN)
+        assert sent == (minutes in (0, 50))
+        applied_by = now + MARGIN["request_timeout"] + MARGIN["clock_difference"]
+        assert not (sent and is_recovery_candidate(entry(), tier=1, now=applied_by, window=WINDOW))
 
 
 def test_an_entry_the_last_scan_left_behind_is_inside_the_gap():
@@ -130,17 +136,17 @@ def test_an_unknown_status_shows_an_unknown_outcome():
 @pytest.mark.parametrize("operation,status,action", [
     ("EPISODE_CLOSE", "ACTIVE", "not_performed"), ("EPISODE_CLOSE", "CLOSING", "not_performed"), ("EPISODE_CLOSE", "CLOSED", "finish_remaining_stores"),
     ("EPISODE_CLOSE", "SEALED", "finish_remaining_stores"), ("EPISODE_ARCHIVE", "SEALED", "not_performed"),
-    ("EPISODE_ARCHIVE", "ARCHIVED", "finish_remaining_stores"), ("EPISODE_CLOSE", None, "failed")])
+    ("EPISODE_ARCHIVE", "ARCHIVED", "finish_remaining_stores"), ("EPISODE_CLOSE", None, "failed_unresolved")])
 def test_an_episode_that_exists_does_not_show_that_its_status_changed(operation, status, action):
     assert recovery_action_without_hash(episode_status_landed(operation, status)) == action
 
 
 @pytest.mark.parametrize("node,found,participation,action", [
-    (True, 3, True, "finish_remaining_stores"), (False, 0, False, "not_performed"), (True, 0, False, "failed"), (True, 2, True, "failed"),
-    (True, 3, False, "failed"), (False, 1, False, "failed")])
+    (True, 3, True, "finish_remaining_stores"), (False, 0, False, "not_performed"), (True, 0, False, "append_missing_then_complete"),
+    (True, 2, True, "append_missing_then_complete"), (True, 3, False, "append_missing_then_complete"), (False, 1, False, "failed_unresolved")])
 def test_a_partial_consultation_is_neither_done_nor_absent(node, found, participation, action):
     landed = consultation_landed(node_found=node, exchanges_expected=3, exchanges_found=found, participation_found=participation)
-    assert recovery_action_without_hash(landed) == action
+    assert recovery_action_without_hash(landed, can_append_missing=node) == action
 
 
 def test_a_tier_2_operation_is_never_recovered():
@@ -158,3 +164,25 @@ def test_a_group_is_named_and_counted_together():
     for bad in ({"group_id": "f"}, {"group_size": 2}, {"group_id": "f", "group_size": 0}):
         with pytest.raises(ValueError):
             entry(**bad)
+
+
+def test_two_stalled_seals_of_one_episode_do_not_both_conclude():
+    same = dict(declared_hash=A, found_hash=A)                       # both computed the same root
+    assert recovery_action(**same) == "finish_remaining_stores"
+    assert recovery_action(**same, made_by_another_intent=True) == "not_performed"
+
+
+def test_erased_in_the_meantime():
+    assert recovery_action(declared_hash=A, found_hash=A, subject_erased=True) == "failed_unresolved"
+    assert recovery_action(declared_hash=A, found_hash=None, operation="CONTENT_ERASE") == "failed_unresolved"      # never "did not happen"
+
+
+def test_an_entry_from_before_8_0_0_has_its_own_test():
+    ask = lambda done, hours=2, **kw: is_older_recovery_candidate(completed_at=done, initiated_at=T, tier=1, now=T + timedelta(hours=hours),
+                                                                  window=WINDOW, **kw)
+    assert ask(None) and not ask(T) and not ask(None, 0.5) and not ask(None, unresolved=True)
+
+
+def test_a_gap_allows_for_two_clocks():
+    start = coordinator_loss_gap_start(last_scan_started_at=T, window=WINDOW, clock_difference=timedelta(minutes=2))
+    assert start == T - timedelta(minutes=62)

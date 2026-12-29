@@ -197,9 +197,12 @@ def test_a_version_1_episode_takes_neither_and_keeps_its_row():
     store.record._versions.clear()                                             # no write under 8.0.0 yet
     with pytest.raises(BranchOperationError):
         branch(store, ep, at=0)
-    assert store.seal_version(ep) == SealVersion(version=1, reason="structural_node_not_committable", subjects=(r.branch_point_id,))
+    assert store.seal_version(ep) == SealVersion(version=1, reasons=[
+        dict(reason="structural_node_not_committable", subjects=(r.branch_point_id,))])
     with pytest.raises(EpisodeNotOnVersion4):
         commit_segment(store, vault, later(ep, 3))
+    with pytest.raises(X.ContextOperationError, match="version 1"):
+        X.commit_context_entry(store, entry(ep))
     del store.branch_points[r.branch_point_id]
     assert store.add_segment(later(ep, 3)) is False and episode_seal_version(store, ep).version == 1
 
@@ -219,3 +222,22 @@ def test_a_fork_that_landed_in_part_shows():
     (group,) = {e.group_id for e in entries}
     assert missing_from_group(entries, group) == 0 and missing_from_group(entries[:2], group) == 1
     assert missing_from_group(entries, "other") is None
+
+
+def test_an_ephemeral_segment_without_an_author_counts():
+    store, _, ep = new_store(ephemeral=(1,))
+    rows = store.record._segments[ep]
+    rows[1] = rows[1].model_copy(update=dict(authored_by=None, author_commitment=None, author_salt_id=None))
+    store.record._versions.clear()                                             # no write under 8.0.0 yet
+    v = episode_seal_version(store, ep)
+    assert v.version == 3 and v.reasons[0].subjects == (str(rows[1].node_id),)
+
+
+def test_a_fork_resolution_is_tied_to_its_audit_record():
+    store, _, ep = new_store()
+    B.create_fork(store, str(ep), str(store.segment_rows(ep)[2].node_id), "goal", "why", [{"label": "a"}, {"label": "b"}])
+    first = next(iter(store.fork_points))
+    fork_id = store.fork_points[first]["fork_id"]
+    B.resolve_fork(store, str(fork_id), first, "it is better")
+    e = last_entry(store, ep)
+    assert e.operation == "FORK_RESOLVE" and len(e.post_state_hash) == 64

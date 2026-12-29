@@ -435,8 +435,15 @@ Fixture (from the vector file): two records over the same node (`550e8400-e29b-4
 - **Class:** REQUIRED
 - **Spec Reference:** §4.10.2 rule 3, G-12
 - **Description:** The erasure's start write records `author_check` on each witness record that exists by then.
-- **Expected Output:** Once the author is erased, a record with `not_self` counts and one with `self` is invalid. One with nothing recorded, such as a record added later, reads "not checkable" and does not count, and a threshold that needed it reads "not re-established". The record's other three conditions are still checked.
-- **Failure Condition:** A record becomes invalid because of the erasure; an unrecorded check is reported as passed; a self-witness is turned into a doubtful one by erasing its author; what was recorded names the author.
+- **Expected Output:** Once the author is erased, a record with `not_self` counts and one with `self` is invalid. One with nothing recorded, such as a record added later, reads "not checkable" and does not count, and a threshold that needed it reads "not re-established". A record marked `self` has lost its `witness_id`, key, fingerprint and signature, and keeps its commitment. The other three conditions of the rest are still checked.
+- **Failure Condition:** A valid record becomes invalid because of the erasure; an unrecorded check is reported as passed; a self-witness is turned into a doubtful one by erasing its author; what was recorded names the author.
+
+**SS-005** — An Erasure Does Not Block the Seal (G-11)
+- **Class:** REQUIRED
+- **Spec Reference:** G-11, §16.4.3
+- **Inputs:** a threshold of 1, an erased author, and in turn: one valid post-quantum record written after the erasure; the same at a threshold of 2; no record; one whose scheme is not implemented; the first again with the author known and equal to the witness.
+- **Expected Output:** The first seal proceeds, and `witness_threshold_exceptions` lists the node, `author_erased` and the record's commitment. None of the others proceeds. A verifier reports the threshold as not met for that reason.
+- **Failure Condition:** The record counted; the exception not stored; the exception used where anything but the erasure left the threshold short.
 
 ### 4.4 Human Gates Raised Under 8.0.0 (§4.6)
 

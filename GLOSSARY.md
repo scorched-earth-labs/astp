@@ -599,6 +599,12 @@ A record of a period in which ledger entries may have been lost, so that a missi
 ### Committed Field
 A Layer 3 field stored as a commitment, a salt identifier and a pointer, so its content can be erased (§21 §14).
 
+### Late Result
+A result that arrives after its step was recorded as `INTERRUPTED`. It is a new step that names the first, and the two are one call (§21 §18).
+
+### Seal Version
+The version an Episode seals under: 4, or 3 or 1 for a stated reason. Fixed at its first write under 8.0.0 (§5.8.2).
+
 ### Execution Goal
 What a piece of Layer 3 work was trying to achieve (`ExecutionGoal`, §21 §15).
 
@@ -688,6 +694,7 @@ A writer's statement of what it observes and by which clocks, which decides what
 - **HITLEventNode** — §2
 - **Inclusion Proof** — §5
 - **Key Hierarchy** — §13
+- **Late Result** — §19
 - **Late Seal** — §5
 - **Layer 1 / 2 / 3** — §4
 - **`leaf_hash`** — §3
@@ -722,6 +729,7 @@ A writer's statement of what it observes and by which clocks, which decides what
 - **Salted Commitment** — §18
 - **Schema Version / `schema_version`** — §3, §17
 - **Seal** — §5
+- **Seal Version** — §19
 - **Sealed (property)** — §6
 - **Segment Excerpt** — §19
 - **SegmentNode** — §2

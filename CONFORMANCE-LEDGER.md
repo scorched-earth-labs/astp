@@ -22,7 +22,7 @@ A ledger entry is evidence about an attempt to write. These vectors test that it
 **WL-001** — Entry Consistency
 - **Class:** REQUIRED
 - **Spec Reference:** §12.5
-- **Expected Output:** `completed_at` is set with `COMPLETE` and with nothing else. `concluded_at` is set with `COMPLETE` and `NOT_PERFORMED` and with nothing else. `FAILED` and `NOT_PERFORMED` have a `reason`, which is a documented code. `subject_id` is NULL only for a namespaced extension. `group_id` and `group_size` are set together.
+- **Expected Output:** `completed_at` is set with `COMPLETE` and with nothing else. `concluded_at` is set with `COMPLETE` and `NOT_PERFORMED` and with nothing else. `FAILED` and `NOT_PERFORMED` have a `reason`, which is a documented code. `subject_id` is NULL only for a namespaced extension. `unresolved` is true only with `FAILED`. `group_id` and `group_size` are set together.
 - **Failure Condition:** An entry that breaks one of these is written; an exception message, a person's name or content is stored in an entry.
 
 **WL-002** — Hashes Are the Ones the Register Names
@@ -34,7 +34,7 @@ A ledger entry is evidence about an attempt to write. These vectors test that it
 **WL-003** — Recovery Candidates
 - **Class:** REQUIRED
 - **Spec Reference:** §12.7 rules 4, 6 and 7
-- **Expected Output:** A Tier 1 `PENDING` entry older than `W` is a candidate, as is a `FAILED` one older than `W` and not marked unresolved, and a `REPLAYING` one whose `recovery_started_at` is older than `W`. Nothing else is: not an entry inside `W`, a concluded entry, a running recovery, an entry marked unresolved, or a Tier 2 entry.
+- **Expected Output:** A Tier 1 `PENDING` entry older than `W` is a candidate, as is a `FAILED` one older than `W` and not `unresolved`, and a `REPLAYING` one whose `recovery_started_at` is older than `W`. Nothing else is: not an entry inside `W`, a concluded entry, a running recovery, an `unresolved` entry, or a Tier 2 entry. For an entry from before 8.0.0 the test is a NULL `completed_at` (§12.9), so a completed one is not selected.
 - **Failure Condition:** Any other selection.
 
 **WL-004** — One Winner
@@ -47,8 +47,8 @@ A ledger entry is evidence about an attempt to write. These vectors test that it
 **WL-005** — The Deadline
 - **Class:** REQUIRED
 - **Spec Reference:** §12.7 rule 9
-- **Expected Output:** A writer makes no store write once `W` has passed since `initiated_at`, and a recovery none once `W` has passed since its own `recovery_started_at`.
-- **Failure Condition:** A write lands after a recovery was allowed to start, or the conformance claim does not state a request timeout and clock allowance that together are shorter than `W`.
+- **Expected Output:** Let `L` be `W` less the store request timeout and the clock difference. A writer sends no store write later than `L` after `initiated_at`, and a recovery none later than `L` after its own `recovery_started_at`. The store does not apply a request after its timeout.
+- **Failure Condition:** A write lands after a recovery was allowed to start; a timeout that ends only the client's wait; a conformance claim that does not state all three values.
 
 **WL-006** — What Recovery Does
 - **Class:** REQUIRED
@@ -58,17 +58,21 @@ A ledger entry is evidence about an attempt to write. These vectors test that it
   | Structural store | Action |
   |---|---|
   | Record present, hash equal | Finish the other stores, `COMPLETE` |
+  | Record present, hash equal, subject erased since | `FAILED`, unresolved; nothing is indexed |
   | Record present, hash different | `FAILED`, unresolved; the record is not touched |
   | Absent, the exact record can be reproduced | Write it through the normal checks; refused by a check is `NOT_PERFORMED` |
   | Absent, it cannot | `NOT_PERFORMED` |
+  | The same, for a `CONTENT_ERASE` | `FAILED`, unresolved |
 
-- **Failure Condition:** Content left behind by a write concluded as `NOT_PERFORMED`; a record replayed after its subject was erased; a different record overwritten or replayed; a record with another hash written in its place.
+  A seal whose stored `intent_id` is another entry's is `NOT_PERFORMED`.
+
+- **Failure Condition:** Content left behind by a write concluded as `NOT_PERFORMED`, or destroyed while another open entry may still name it; two seal entries for one seal both concluded `COMPLETE`; a record replayed after its subject was erased; a different record overwritten or replayed; a record with another hash written in its place.
 
 **WL-007** — Where There Is No Hash
 - **Class:** REQUIRED
 - **Spec Reference:** §12.7
 - **Inputs:** `EPISODE_CLOSE` on an Episode still `ACTIVE`; two stalled `EPISODE_CLOSE` entries on an Episode that is `CLOSED`; a consultation with its node and two of three exchanges.
-- **Expected Output:** The first close did not land. Of the two, the one whose `intent_id` the Episode stores is `COMPLETE` and the other `NOT_PERFORMED`. The consultation landed in part: the entry stays `FAILED` with a `reason` that says so, and is not replayed whole. Appending exactly the missing exchange and then concluding `COMPLETE` conforms.
+- **Expected Output:** The first close did not land. Of the two, the one whose `intent_id` the Episode stores is `COMPLETE` and the other `NOT_PERFORMED`. The consultation landed in part. The recovery that finds this either appends exactly the missing records and concludes `COMPLETE`, or concludes `FAILED`, `unresolved`, with a `reason` that says so. Without its node, only the second is open.
 - **Failure Condition:** The Episode's existence taken as proof that it was closed; a part-written consultation concluded either way or written again from the start.
 
 **WL-008** — What an Entry Shows
@@ -80,7 +84,7 @@ A ledger entry is evidence about an attempt to write. These vectors test that it
 **WL-009** — A Lost Coordinator Leaves a Gap
 - **Class:** REQUIRED
 - **Spec Reference:** §12.8
-- **Expected Output:** The gap starts no later than the start of the last completed persistence scan minus `W`. While `ended_at` is NULL it covers everything since then.
+- **Expected Output:** The gap starts no later than the start of the last completed persistence scan, minus `W`, minus the clock difference. While `ended_at` is NULL it covers everything since then.
 - **Failure Condition:** The gap starts at the time of the loss or of the last scan, which leaves out entries that scan left behind.
 
 **WL-010** — Not Performed Is Not Complete

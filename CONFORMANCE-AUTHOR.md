@@ -119,10 +119,10 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 **SV-004** — Which Version an Episode Seals Under
 - **Class:** REQUIRED
 - **Spec Reference:** §5.8.2, G-40
-- **Inputs:** `seal_versions.cases` in the vector file, one for each row and one where two rows apply; `seal_versions.checks`, six seals made under 8.0.0.
+- **Inputs:** `seal_versions.cases` in the vector file, one for each row and one where two rows apply; `seal_versions.checks`, eight seals made under 8.0.0.
 - **Verification Protocol:** For each case, make the Episode's first write under 8.0.0, then try to commit a Segment that has an author commitment. Remove the cause and try again.
-- **Expected Output:** Each case gives its `seal_version`, `reason` and `subjects`. The Segment is accepted only where `takes_a_new_segment` is true, and removing the cause changes nothing. Each check gives its `report`. A seal under version 1 uses `ordering_version` 2. An open gate in an Episode on version 1 can still be concluded.
-- **Failure Condition:** The row decided at the seal and not at the write; an Episode sealed under an earlier version for any other reason or with none recorded; a Segment written under 8.0.0 with no author commitment accepted, or used as the reason for version 3; an Episode re-sealed.
+- **Expected Output:** Each case gives its `seal_version` and its `reasons`, every one that applies. The Segment is accepted only where `takes_a_new_segment` is true, and removing the cause changes nothing. Each check gives its `report`. A seal under version 1 uses `ordering_version` 2. Of two first writes that race, both follow what the first stored, and a first write that is refused fixes the version too. An ephemeral Segment with no stored author also gives version 3. An Episode on version 1 refuses a new context entry, merge or gate. An open gate in an Episode on version 1 can still be concluded.
+- **Failure Condition:** The row decided at the seal and not at the write; an Episode sealed under an earlier version for any other reason or with none recorded; only one of two reasons recorded; a Segment written under 8.0.0 with no author commitment accepted, or used as the reason for version 3; an Episode re-sealed.
 
 **SV-005** — Segment Excerpt
 - **Class:** REQUIRED for implementations that export one
@@ -203,7 +203,7 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 - **Class:** REQUIRED
 - **Spec Reference:** §4.9.2, §9.3, G-43
 - **Description:** Erase the `human` author of the sealed fixture. Rebuild the seal from stored fields.
-- **Expected Output:** Every leaf hash and every value of SV-003 is unchanged. What was achieved is reported for each Segment, as ER-007 says. G-12's author check reads what the erasure recorded (SS-004).
+- **Expected Output:** Every leaf hash and every value of SV-003 is unchanged. What was achieved is reported for each Segment, as ER-007 says. G-12's author check reads what the erasure recorded (SS-004), and a self-witness record is cleared.
 - **Failure Condition:** Any hash moves; the erasure is reported as an integrity failure.
 
 **ER-003** — An Interrupted Erasure Is Finished
@@ -229,7 +229,7 @@ Every expected value is in [`vectors/8.0.0/author-seal-codicil.json`](./vectors/
 **ER-006** — Carrier
 - **Class:** REQUIRED
 - **Spec Reference:** §4.9.2
-- **Expected Output:** A non-ephemeral `erasure_tombstone` Segment while G-1 allows Segments, and a codicil in `CLOSED`, `SEALED` or `ARCHIVED`. In `CLOSING_PENDING_SEAL`, `CRYSTALLIZATION_PENDING` and `SEALING` the erasure is pending. In an open Episode on seal version 1 or 3 it runs at once, and its witness is pending until the Episode closes. The carrier is chosen when the tombstone is appended, because an Episode can go back from `CRYSTALLIZATION_PENDING` to `ACTIVE`.
+- **Expected Output:** A non-ephemeral `erasure_tombstone` Segment while G-1 allows Segments, and a codicil in `CLOSED`, `SEALED` or `ARCHIVED`. In every other state, and in an open Episode on seal version 1 or 3, the erasure starts and destroys at once, and only its tombstone waits. The carrier is chosen when the tombstone is appended, because an Episode can go back from `CRYSTALLIZATION_PENDING` to `ACTIVE`.
 - **Failure Condition:** An ephemeral or branch tombstone counted as a witness; an erasure refused outright because of the state or the seal version of its Episode.
 
 **ER-007** — What Was Achieved

@@ -218,8 +218,24 @@ def test_the_author_cannot_witness_and_an_erased_author_cannot_be_checked():
     assert W.witness_threshold([r, other], None, 1, recorded) == "met"
     assert W.witness_threshold([other], None, 1) == "not_re_established"
     assert W.witness_threshold([unchecked("c")], None, 1) == "not_determinable"
+    gone = W.clear_self_witness(r)                                # it named the author, so it goes too
+    assert gone.commitment_hash == r.commitment_hash and gone.witness_id is gone.public_key is gone.signature is None
+    assert W.check_witness_record(gone, None, recorded) == W.check_witness_record(gone, "x") == S.INVALID
     for change in ({"root": "22" * 32}, {"public_key_fingerprint": "22" * 32}):
         assert W.check_witness_record(r.model_copy(update=change), "x") == S.INVALID
+
+
+def test_an_erasure_does_not_make_an_episode_unsealable():
+    late, unchecked_one = witness(PQ, "b"), unchecked("c")
+    recorded = {late.commitment_hash: W.NOT_POSSIBLE}
+    assert W.enforce_witness_threshold([witness(PQ, "b")], "a", 1) == ()
+    assert W.enforce_witness_threshold([late], None, 1, recorded) == (late.commitment_hash,)          # it proceeds, and says so
+    for records, known, minimum in (([late], {}, 1), ([late], recorded, 2), ([unchecked_one], recorded, 1), ([], recorded, 1),
+                                    ([witness(ED, "d")], recorded, 1)):
+        with pytest.raises(GovernanceViolation):
+            W.enforce_witness_threshold(records, None, minimum, known)
+    with pytest.raises(GovernanceViolation):
+        W.enforce_witness_threshold([late], "b", 1, recorded)                                         # the author is known, and is the witness
 
 
 # ── gates ───────────────────────────────────────────────────────────────────

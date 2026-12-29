@@ -223,11 +223,12 @@ def test_an_erasure_cut_off_at_any_step_is_finished_by_repeating_it(state, older
         check_erased(store, vault, before)
 
 
-def test_an_erasure_waits_while_the_episode_is_sealing():
+def test_an_erasure_starts_while_the_episode_is_sealing_and_its_tombstone_waits():
     for status in ("CLOSING_PENDING_SEAL", "CRYSTALLIZATION_PENDING", "SEALING"):
         store, vault = world((status, None, None))
         assert erase(store, vault) == E.PENDING
-        assert store.job(JOB) is None and [s.authored_by for s in store.segment_rows(EP)] == ["ann", "agent", "ann"]
+        assert [s.authored_by for s in store.segment_rows(EP)] == [None, "agent", None] and not store.job(JOB).done
+        assert not store.chain(EP) and len(store.segment_rows(EP)) == 3
         store.episodes[EP] = SEALED
         assert erase(store, vault) == E.DONE
 

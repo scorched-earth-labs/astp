@@ -36,6 +36,7 @@ from astp.core.hash_canonical import canonical_value
 OUT = Path(__file__).with_name("layer3.json")
 T = datetime(2027, 1, 1, 9, 0, 0, 123000, tzinfo=timezone.utc)
 CONTENT_SALT, RETRY_SALT, METHOD_SALT = bytes(range(32)), bytes(range(32, 64)), bytes(range(64, 96))
+VALUE_SALTS = bytes(range(96, 128)), bytes(range(128, 160))
 
 
 def nid(i: int) -> UUID:
@@ -71,7 +72,7 @@ def build() -> dict:
         input_state=c("ExecutionNode", "input_state", query, RETRY_SALT), status="FAILED", error_type="DEPENDENCY_FAILURE",
         error_detail=c("ExecutionNode", "error_detail", "host did not answer"), branch_id=first, batch_id=nid(20), issue_index=0,
         failure_reason="CAPTURED", failure_scope="ENVIRONMENT",
-        conditions=[L.Condition(name="host_unreachable", value=c("ExecutionNode", "conditions", "archive"), observed_at=T)])
+        conditions=[L.Condition(name="host_unreachable", value=c("ExecutionNode", "conditions[0].value", "archive"), observed_at=T)])
     nodes = [
         L.WorkflowDeclarationV4(node_id=nid(2), episode_id=nid(1), workflow_name="lookup", declared_by="agent-α", declared_at=T,
                                 input_context=c("WorkflowDeclaration", "input_context", {"for": "person-1"}), shape_capture="RECORDED"),
@@ -99,6 +100,21 @@ def build() -> dict:
                         trigger=L.Trigger(subject=nid(8), status="COMPLETED")),
         L.ExecutionMerge(node_id=nid(12), **said, goal_id=nid(3), resolution="SELECTED", reason_code="result_sufficient",
                          branches=[L.MergeInput(branch_id=first, outcome_id=nid(10)), L.MergeInput(branch_id=second, outcome_id=nid(11))]),
+        # the first branch split into a goal of its own, whose two results disagree
+        L.ExecutionGoal(node_id=nid(13), **said, statement=c("ExecutionGoal", "statement", "read the scan"), required=True,
+                        parent_branch_id=first),
+        L.ExecutionMerge(node_id=nid(16), **said, goal_id=nid(13), resolution="UNRESOLVED",
+                         trigger=L.Trigger(subject=nid(8), status="COMPLETED"),
+                         branches=[L.MergeInput(branch_id=nid(14), outcome_id=nid(17)),
+                                   L.MergeInput(branch_id=nid(15), outcome_id=nid(18), sources=[
+                                       L.Source(episode_id=nid(30), node_id=nid(31), content_hash="cd" * 32, audit_head="ef" * 32)])],
+                         conflicts=[L.Conflict(between=[nid(14), nid(15)], subject=c("ExecutionMerge", "conflicts[0].subject", "the figure"),
+                                               values=[c("ExecutionMerge", "conflicts[0].values[0]", "41.5", VALUE_SALTS[0]),
+                                                       c("ExecutionMerge", "conflicts[0].values[1]", "47.5", VALUE_SALTS[1])])]),
+        L.ExecutionNodeV4(
+            node_id=nid(19), **where, sequence_index=3, step_name="read", agent_id="agent-α", executed_at=T + timedelta(seconds=40),
+            finished_at=T + timedelta(seconds=30), output_state=c("ExecutionNode", "output_state", "41.5"), status="COMPLETED",
+            late_result_of=nid(21)),
     ]
     assert key != L.compute_method_key("ask the registry", METHOD_SALT)
     return {

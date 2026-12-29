@@ -173,21 +173,25 @@ def build() -> dict:
     }
 
     # which version an unsealed Episode is on, and whether it takes a new Segment
+    def shown(v):
+        return [{"reason": r.reason, "subjects": list(r.subjects)} for r in v.reasons]
+
     def on(name, episode_id=str(ep), authorless=(), nodes=()):
         v = seal_version_for(episode_id=episode_id, segments_without_author=authorless, uncommittable_nodes=nodes)
         return {"case": name, "episode_id": episode_id, "older_segments_without_author": list(authorless), "uncommittable_nodes": list(nodes),
-                "seal_version": v.version, "reason": v.reason, "subjects": list(v.subjects), "takes_a_new_segment": v.version == 4}
+                "seal_version": v.version, "reasons": shown(v), "takes_a_new_segment": v.version == 4}
     s0, n0 = str(segments[0].node_id), str(nid(0x910))
     cases = [on("nothing in the way"), on("an older Segment has no author", authorless=[s0]), on("a structural node cannot be committed", nodes=[n0]),
              on("the identifier is not a UUID", "episode-7"), on("two rows apply", authorless=[s0], nodes=[n0])]
-    check = lambda version, reason, subjects, **kw: {
-        "sealed_under": version, "recorded_reason": reason, "recorded_subjects": subjects,
-        "older_segments_without_author": kw.get("a", []), "uncommittable_nodes": kw.get("n", []),
-        "report": check_seal_version(SealVersion(version=version, reason=reason, subjects=subjects), episode_id=ep,
-                                     segments_without_author=kw.get("a", []), uncommittable_nodes=kw.get("n", []))}
+
+    def check(version, *reasons, a=(), n=()):
+        recorded = SealVersion(version=version, reasons=[{"reason": r, "subjects": s} for r, s in reasons])
+        return {"sealed_under": version, "recorded_reasons": shown(recorded), "older_segments_without_author": list(a), "uncommittable_nodes": list(n),
+                "report": check_seal_version(recorded, episode_id=ep, segments_without_author=a, uncommittable_nodes=n)}
     seal_versions = {"cases": cases, "checks": [
-        check(4, None, []), check(3, NO_STORED_AUTHOR, [s0], a=[s0]), check(3, None, [], a=[s0]), check(1, None, []),
-        check(3, NO_STORED_AUTHOR, [s0]), check(1, NODE_NOT_COMMITTABLE, [n0], n=[n0])]}
+        check(4), check(3, (NO_STORED_AUTHOR, [s0]), a=[s0]), check(3, a=[s0]), check(1), check(3, (NO_STORED_AUTHOR, [s0])),
+        check(1, (NODE_NOT_COMMITTABLE, [n0]), n=[n0]), check(1, (NODE_NOT_COMMITTABLE, [n0]), (NO_STORED_AUTHOR, [s0]), a=[s0], n=[n0]),
+        check(1, (NODE_NOT_COMMITTABLE, [n0]), a=[s0], n=[n0])]}
 
     return {
         "status": "DRAFT 8.0.0 - not ratified; values may change",

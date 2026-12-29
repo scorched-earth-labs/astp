@@ -29,6 +29,8 @@ from astp.core.workflow_execution import ExecutionStatus, PrecedesEdgeType
 
 
 class ClockSources(BaseModel):
+    """Each identifier names one clock. Two hosts that both say ``system`` would
+    read as one, so a host's clock is named with its host."""
     model_config = ConfigDict(frozen=True)
     issue: str
     outcome: str
@@ -69,11 +71,6 @@ class ObservationDeclared(BaseModel):
         found = [c.max_difference_ms for c in self.clock_bounds if {c.a, c.b} == {a, b}]
         return timedelta(milliseconds=max(found)) if found else None
 
-    @property
-    def issue_precedes_start(self) -> bool:
-        """A claim that could not be tested is read as not made."""
-        return self.issue_observed_before_start and self.bound(self.clocks.issue, self.clocks.start) is not None
-
 
 class TimedStep(BaseModel):
     """A step, its ``EXECUTION_RECORDED`` event and the declaration that governs it, if a valid one does."""
@@ -97,35 +94,49 @@ def governing_declaration(event: ExecutionRecordedV4, event_sequence: int,
     return d, None
 
 
-def _no_later(first: Optional[datetime], first_clock: str, a: TimedStep, second: Optional[datetime], second_clock: str, b: TimedStep,
-              strictly: bool = False) -> bool:
-    """Whether ``first`` is no later than ``second``, by more than any difference between their clocks."""
+def _earlier(first: Optional[datetime], first_clock: str, a: TimedStep, second: Optional[datetime], second_clock: str, b: TimedStep) -> bool:
+    """Whether ``first`` is earlier than ``second``, by more than any difference
+    between their clocks. Equal times order nothing."""
     if first is None or second is None or a.declared is None or b.declared is None:
         return False
     x, y = getattr(a.declared.clocks, first_clock), getattr(b.declared.clocks, second_clock)
     if x is None or y is None:
         return False
     if x == y:
-        return first < second if strictly else first <= second
+        return first < second
     bounds = (a.declared.bound(x, y), b.declared.bound(x, y))
     return None not in bounds and second - first > max(bounds)
 
 
+def issue_before_start(s: TimedStep) -> Optional[str]:
+    """What stands behind a declaration that the issue is observed before the
+    start: ``tested`` against this step's own times, ``contradicted`` by them, or
+    ``declared`` where they are missing or not comparable. None: not declared."""
+    d = s.declared
+    if d is None or not d.issue_observed_before_start:
+        return None
+    bound = d.bound(d.clocks.issue, d.clocks.start)
+    if bound is None or s.node.issued_at is None or s.node.started_at is None:
+        return "declared"
+    return "contradicted" if s.node.issued_at - s.node.started_at > bound else "tested"
+
+
 def finished_before(a: TimedStep, b: TimedStep) -> Optional[str]:
-    """How the record shows that A finished before B started: ``execution`` times
-    or the ``writer``'s view."""
-    if _no_later(a.node.finished_at, "finish", a, b.node.started_at, "start", b):
+    """How the record shows that A finished before B started: ``execution`` times,
+    or the writer's view, ``writer_tested`` or ``writer_declared``."""
+    if _earlier(a.node.finished_at, "finish", a, b.node.started_at, "start", b):
         return "execution"
-    if (a.node.status is not ExecutionStatus.INTERRUPTED and b.declared is not None and b.declared.issue_precedes_start
-            and _no_later(a.node.executed_at, "write", a, b.node.issued_at, "issue", b)):
-        return "writer"
+    behind = issue_before_start(b)
+    if (a.node.status is not ExecutionStatus.INTERRUPTED and behind in ("tested", "declared")
+            and _earlier(a.node.executed_at, "write", a, b.node.issued_at, "issue", b)):
+        return f"writer_{behind}"
     return None
 
 
 def overlapped(a: TimedStep, b: TimedStep) -> Optional[bool]:
     """Only from execution times. Overlapping issue-to-outcome intervals show nothing."""
-    both = (_no_later(a.node.started_at, "start", a, b.node.finished_at, "finish", b, strictly=True)
-            and _no_later(b.node.started_at, "start", b, a.node.finished_at, "finish", a, strictly=True))
+    both = (_earlier(a.node.started_at, "start", a, b.node.finished_at, "finish", b)
+            and _earlier(b.node.started_at, "start", b, a.node.finished_at, "finish", a))
     return True if both else None
 
 
@@ -158,7 +169,7 @@ def observation_is_falsified(d: ObservationDeclared, issued_at: datetime, true_s
     """One issue later than the start the tool host logged, by more than the
     declared bound, disproves ``issue_observed_before_start``."""
     bound = d.bound(d.clocks.issue, d.clocks.start)
-    return d.issue_precedes_start and issued_at - true_start > bound
+    return d.issue_observed_before_start and bound is not None and issued_at - true_start > bound
 
 
 def bound_is_falsified(bound: ClockBound, a_reads: datetime, b_reads: datetime) -> bool:

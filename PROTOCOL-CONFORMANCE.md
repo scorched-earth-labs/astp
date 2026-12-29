@@ -163,8 +163,8 @@ An implementation that claims this profile:
 - verifies `ed25519` and `ml-dsa-65`, and reports a registered scheme it does not
   implement as "not checked" (§16.6);
 - counts only post-quantum witnesses toward the threshold of a node sealed under
-  8.0.0, whatever its seal version, and never counts a signature it did not check
-  (G-11); and
+  8.0.0, whatever its seal version, never counts a signature it did not check, and stores
+  the one exception G-11 allows; and
 - anchors every codicil chain head, retries until the anchor succeeds, and states
   the longest time that may take (§4.11.4).
 
@@ -255,7 +255,7 @@ exhibit, by requirement class (REQUIRED / RECOMMENDED).
 
 **Rules without fixed inputs.** Some 8.0.0 vectors state a rule and an expected
 reading, and give no input file: AR-005, SV-005, ER-006 to ER-008, WL-001 to
-WL-010, SS-003, SS-004, HG-002, HG-004, RN-002, LC-002, LC-004, SH-003 to SH-005,
+WL-010, SS-003 to SS-005, HG-002, HG-004, RN-002, LC-002, LC-004, SH-003 to SH-005,
 SH-007, SH-008, TM-001 and TM-003 to TM-005. The reference suite tests them with
 inputs of its own. A claim about them rests on the implementer's own tests, and
 says so. Inputs for them change no hash and can be added in a later version of
@@ -459,7 +459,8 @@ can read:
 - its **G-42 classification policy**, stated as §5.1 requires;
 - **how it assigns identifiers to people** (§5.2);
 - its **provisional window**, the interval between its recovery scans, its store
-  request timeout and the clock difference it allows for (`SPEC.md` §12.7, §12.8);
+  request timeout, which bounds when the store can still apply a write, and the
+  clock difference it allows for (`SPEC.md` §12.7, §12.8);
 - the longest timeout a **human gate** can have, since a request to erase the text
   of an open gate waits that long;
 - the **signature schemes** it signs with and those it can verify, if it signs or

@@ -44,6 +44,7 @@ class LedgerEntry(BaseModel):
     concluded_at: Optional[datetime] = None
     recovery_started_at: Optional[datetime] = None
     reason: Optional[str] = None
+    unresolved: bool = False                    # FAILED, and no recovery will try again
     group_id: Optional[str] = None              # shared by the entries of one operation that writes several records
     group_size: Optional[int] = None            # how many there are
 
@@ -57,6 +58,8 @@ class LedgerEntry(BaseModel):
             raise ValueError("concluded_at is set with COMPLETE and NOT_PERFORMED only")
         if self.status in ("FAILED", "NOT_PERFORMED") and not self.reason:
             raise ValueError(f"{self.status} needs a reason code")
+        if self.unresolved and self.status != "FAILED":
+            raise ValueError("only a FAILED entry is unresolved")
         if self.status == "REPLAYING" and self.recovery_started_at is None:
             raise ValueError("REPLAYING needs recovery_started_at")
         if (self.group_id is None) != (self.group_size is None) or (self.group_size is not None and self.group_size < 1):
@@ -76,14 +79,18 @@ class LedgerGap(BaseModel):
         return self.started_at <= at and (self.ended_at is None or at <= self.ended_at)
 
 
-def is_recovery_candidate(entry: LedgerEntry, *, tier: int, now: datetime, window: timedelta,
-                          unresolved_reasons: Iterable[str] = ()) -> bool:
-    if tier != 1 or entry.concluded_at is not None:
-        return False
-    if entry.status == "FAILED" and entry.reason in set(unresolved_reasons):
+def is_recovery_candidate(entry: LedgerEntry, *, tier: int, now: datetime, window: timedelta) -> bool:
+    if tier != 1 or entry.concluded_at is not None or entry.unresolved:
         return False
     since = entry.recovery_started_at if entry.status == "REPLAYING" else entry.initiated_at
     return now - since > window
+
+
+def is_older_recovery_candidate(*, completed_at: Optional[datetime], initiated_at: datetime, tier: int, now: datetime, window: timedelta,
+                                unresolved: bool = False) -> bool:
+    """For an entry with no ``schema_version`` (SPEC §12.9). It has no
+    ``concluded_at``, so a completed one would look open under the 8.0.0 test."""
+    return tier == 1 and completed_at is None and not unresolved and now - initiated_at > window
 
 
 def may_change_status(stored: LedgerEntry, *, read_status: str, read_recovery_started_at: Optional[datetime]) -> bool:
@@ -93,29 +100,42 @@ def may_change_status(stored: LedgerEntry, *, read_status: str, read_recovery_st
     return stored.concluded_at is None and stored.status == read_status and stored.recovery_started_at == read_recovery_started_at
 
 
-def may_write_store(*, attempt_started_at: datetime, now: datetime, window: timedelta) -> bool:
-    """A writer counts from ``initiated_at``, a recovery from its own
-    ``recovery_started_at``. False exactly when another recovery may take over."""
-    return now - attempt_started_at <= window
+def may_write_store(*, attempt_started_at: datetime, now: datetime, window: timedelta, request_timeout: timedelta,
+                    clock_difference: timedelta) -> bool:
+    """Whether a write sent now is sure to have been applied or refused before
+    another recovery may take over. A writer counts from ``initiated_at``, a
+    recovery from its own ``recovery_started_at``. ``request_timeout`` bounds when
+    the store can still apply the write, not only how long the client waits."""
+    return now - attempt_started_at <= window - request_timeout - clock_difference
 
 
-def coordinator_loss_gap_start(*, last_scan_started_at: datetime, window: timedelta) -> datetime:
+def coordinator_loss_gap_start(*, last_scan_started_at: datetime, window: timedelta, clock_difference: timedelta = timedelta(0)) -> datetime:
     """The latest ``started_at`` a coordinator-loss gap may have. The last scan
-    left behind every entry still inside its window."""
-    return last_scan_started_at - window
+    left behind every entry still inside its window, by a clock that may differ."""
+    return last_scan_started_at - window - clock_difference
 
 
 def recovery_action(*, declared_hash: Optional[str], found_hash: Optional[str], reproduced_hash: Optional[str] = None,
-                    checks_pass: bool = True) -> str:
+                    checks_pass: bool = True, operation: Optional[str] = None, made_by_another_intent: bool = False,
+                    subject_erased: bool = False) -> str:
     """What a recovery does, from what the structural store holds. ``found_hash``
     is NULL when the record is absent. Not for operations whose declared hash is
-    NULL: the implementation documents its own test for those."""
+    NULL: the implementation documents its own test for those.
+
+    ``made_by_another_intent``: for a seal, the Episode stores the ``intent_id`` of
+    another entry. ``subject_erased``: what the record is about was erased since,
+    so the remaining stores will not be written."""
     if declared_hash is None:
         raise ValueError("no declared hash: use the operation's documented test")
     if found_hash is not None:
-        return "finish_remaining_stores" if found_hash == declared_hash else "failed_unresolved"
+        if found_hash != declared_hash:
+            return "failed_unresolved"
+        if made_by_another_intent:
+            return "not_performed"
+        return "failed_unresolved" if subject_erased else "finish_remaining_stores"
     if reproduced_hash != declared_hash or not checks_pass:
-        return "not_performed"
+        # part of an erasure may have run, whatever the entry says, so it is never "did not happen"
+        return "failed_unresolved" if operation == "CONTENT_ERASE" else "not_performed"
     return "write_then_complete"
 
 
@@ -160,5 +180,10 @@ def consultation_landed(*, node_found: bool, exchanges_expected: int, exchanges_
     return None if node_found or participation_found or exchanges_found else False
 
 
-def recovery_action_without_hash(landed: Optional[bool]) -> str:
-    return {True: "finish_remaining_stores", False: "not_performed", None: "failed"}[landed]
+def recovery_action_without_hash(landed: Optional[bool], *, can_append_missing: bool = False) -> str:
+    """``can_append_missing`` is for a consultation whose node is there: the pass
+    that found the gap may append exactly the missing records. Otherwise the
+    entry is marked unresolved, and no later pass takes it up."""
+    if landed is None:
+        return "append_missing_then_complete" if can_append_missing else "failed_unresolved"
+    return "finish_remaining_stores" if landed else "not_performed"
