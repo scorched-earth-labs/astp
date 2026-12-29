@@ -20,10 +20,12 @@ A proof of record is a JSON document. Two profiles:
 * **full** — everything a verifier needs to rebuild the roots from stored
   state: the seal record with its §5.8 version identifiers and, per that
   version, the Segments' stored fields (version 2: the six leaf-hash fields;
-  versions 0 and 1: content hashes in `sequence_index` order), the SPINE
+  version 4: those and the four author and reasoner hashes, for the ephemeral
+  Segments too; versions 0 and 1: content hashes in `sequence_index` order), the SPINE
   Signals' content hashes, the excluded content hashes, the structural member
   hashes (version 2), and a `resolved_signal_order` if the seal needed one.
   It contains unsalted content hashes and is published only where those are.
+  A version 4 document names no author: it holds commitments.
 * **attested** — the seal record only: the roots, the version identifiers and
   the times. A verifier checks that the Episode root recomposes from its
   components under the named construction, and that the document is
@@ -42,7 +44,8 @@ from uuid import UUID
 from astp import PROTOCOL_VERSION
 from astp.core.schema import reproduce_spine_root
 from astp.core.seal_v2 import SegmentSealInput, compute_episode_seal_v2, reproduce_episode_root
-from astp.core.context_v1 import ContextEntryNode, compute_episode_seal_v3
+from astp.core.context_v1 import ContextEntryNode, check_context_entries_sealable, compute_episode_seal_v3, context_entry_hashes
+from astp.core.seal_v4 import SegmentSealInputV4, compute_episode_seal_v4
 
 FORMAT = "astp-proof-of-record/1"
 PROFILES = ("attested", "full")
@@ -77,11 +80,12 @@ def build_proof_of_record(
     capture_posture: Optional[str] = None,           # version 3: sealed with the manifest
     context_entry_count: Optional[int] = None,
     leaf_count: Optional[int] = None,
-    segments: Optional[List[dict]] = None,             # full, version 2: six fields each; versions 0/1: {sequence_index|leaf_index, content_hash}
+    segments: Optional[List[dict]] = None,             # full, version 2: six fields each; version 4: ten; versions 0/1: {sequence_index|leaf_index, content_hash}
     signal_content_hashes: Optional[List[str]] = None,
     excluded_content_hashes: Optional[List[str]] = None,
     structural_member_hashes: Optional[List[str]] = None,
     context_entries: Optional[List[dict]] = None,       # full, version 3: the stored fields of every context entry
+    ephemeral_segments: Optional[List[dict]] = None,    # full, version 4: the same ten fields as ``segments``
     resolved_signal_order: Optional[List[str]] = None,
     title: Optional[str] = None,
     notes: Optional[str] = None,
@@ -97,7 +101,7 @@ def build_proof_of_record(
         "seal": {
             "spine_algorithm_version": spine_algorithm_version,
             "ordering_version": ordering_version,
-            "hash_version": 2 if spine_algorithm_version in (2, 3) else 1,
+            "hash_version": {2: 2, 3: 2, 4: 3}.get(spine_algorithm_version, 1),
             "sealed_at": sealed_at,
             "closed_at": closed_at,
             "spine_root": spine_root,
@@ -119,6 +123,7 @@ def build_proof_of_record(
             "excluded_content_hashes": list(excluded_content_hashes or []),
             "structural_member_hashes": list(structural_member_hashes or []),
             "context_entries": list(context_entries or []),
+            **({"ephemeral_segments": list(ephemeral_segments or [])} if spine_algorithm_version == 4 else {}),
             "resolved_signal_order": resolved_signal_order,
         }
     return doc
@@ -145,18 +150,18 @@ def verify_proof_of_record(doc: dict) -> ProofVerification:
             v.failures.append(f"seal.{k} is not a 64-hex digest")
     if not seal.get("spine_root"):
         v.failures.append("seal.spine_root missing")
-    if sav in (2, 3):
+    if sav in (2, 3, 4):
         for k in ("signal_manifest_hash", "exclusion_hash", "structural_manifest_hash", "episode_root_hash"):
             if not seal.get(k):
                 v.failures.append(f"version {sav} seal without {k}")
-    if sav == 3:
+    if sav in (3, 4):
         if not seal.get("context_manifest_hash"):
-            v.failures.append("version 3 seal without context_manifest_hash")
+            v.failures.append(f"version {sav} seal without context_manifest_hash")
         if not seal.get("capture_posture"):
-            v.failures.append("version 3 seal without capture_posture (G-41)")
-    if sav not in (0, 1, 2, 3) or ov not in (1, 2):
+            v.failures.append(f"version {sav} seal without capture_posture (G-41)")
+    if sav not in (0, 1, 2, 3, 4) or ov not in (1, 2):
         v.failures.append(f"unknown version identifiers sav={sav!r} ov={ov!r}")
-    if sav in (2, 3) and ov != 2:
+    if sav in (2, 3, 4) and ov != 2:
         v.failures.append(f"spine_algorithm_version {sav} requires ordering_version 2")
     if seal.get("sealed_at") and seal.get("closed_at") and seal["sealed_at"] < seal["closed_at"]:
         v.failures.append("sealed_at precedes closed_at (G-40)")
@@ -165,9 +170,9 @@ def verify_proof_of_record(doc: dict) -> ProofVerification:
 
     if v.profile == "attested":
         v.not_checked += ["spine_root (leaf list withheld)", "signal_manifest_hash and exclusion_hash membership (hash lists withheld)"]
-        if sav in (2, 3):
+        if sav in (2, 3, 4):
             v.not_checked.append("structural_manifest_hash membership (member list withheld)")
-        if sav == 3:
+        if sav in (3, 4):
             v.not_checked.append("context_manifest_hash membership (entry list withheld)")
         v.checks.append("document internally consistent; version identifiers known")
         v.checks.append("attested profile: the Episode root's composition is verifiable only with the component hash lists, which this profile withholds — request the full profile to reproduce it")
@@ -181,7 +186,18 @@ def verify_proof_of_record(doc: dict) -> ProofVerification:
     segs = stored.get("segments") or []
     entries = stored.get("context_entries") or []
     try:
-        if sav == 3:
+        if sav == 4:
+            if excl:
+                raise ValueError("a version 4 document lists ephemeral_segments, not excluded_content_hashes")
+            nodes = [ContextEntryNode(**e) for e in entries]
+            check_context_entries_sealable(nodes)
+            s4 = compute_episode_seal_v4(
+                UUID(eid), [SegmentSealInputV4(**s) for s in segs], capture_posture=str(seal.get("capture_posture")),
+                context_entry_hashes=context_entry_hashes(nodes), signal_content_hashes=sigs, structural_member_hashes=members,
+                ephemeral_segments=[SegmentSealInputV4(**s) for s in stored.get("ephemeral_segments") or []])
+            root, ep_root = s4.spine_root, s4.episode_root_hash
+            comp = {k: getattr(s4, k) for k in ("signal_manifest_hash", "exclusion_hash", "structural_manifest_hash", "context_manifest_hash")}
+        elif sav == 3:
             inputs = [SegmentSealInput(node_id=UUID(s["node_id"]), node_type=s.get("node_type", "segment"),
                                        schema_version=s["schema_version"], sequence_index=int(s["sequence_index"]),
                                        content_hash=s["content_hash"], parent_node_id=UUID(s["parent_node_id"]) if s.get("parent_node_id") else None)
@@ -239,7 +255,7 @@ def verify_proof_of_record(doc: dict) -> ProofVerification:
     check("episode_root_hash", ep_root, seal["episode_root_hash"])
     if seal.get("leaf_count") is not None and int(seal["leaf_count"]) != len(segs):
         v.failures.append(f"leaf_count {seal['leaf_count']} != {len(segs)} segments supplied")
-    if sav == 3 and seal.get("context_entry_count") is not None and int(seal["context_entry_count"]) != len(entries):
+    if sav in (3, 4) and seal.get("context_entry_count") is not None and int(seal["context_entry_count"]) != len(entries):
         v.failures.append(f"context_entry_count {seal['context_entry_count']} != {len(entries)} entries supplied")
     v.ok = not v.failures
     return v

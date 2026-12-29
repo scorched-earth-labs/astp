@@ -25,11 +25,15 @@ No function ships without all three writes present.
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Optional, Tuple
 from uuid import UUID, uuid4
 
 from astp.core.ordering import content_hashes_in_sequence_order
 from astp.adapters.base import as_structural_store
+from astp.adapters.base_v8 import as_record_store
+from astp.core.ledger_v2 import LedgerEntry
+from astp.core.seal_version import EpisodeNotOnVersion4, episode_seal_version
+from astp.core.structural_members import structural_member_hash
 from astp.core.wil import WILOperation
 from astp.protocol.errors import AdapterWriteError, BranchOperationError
 from astp.core.content_hash_v2 import (
@@ -96,30 +100,66 @@ from astp.core.audit_chain import (
 logger = logging.getLogger("astp.branch_operations")
 
 
-def live_spine_root(store, episode_id: str, through_segment_id: Optional[str] = None) -> Optional[str]:
-    """The version 2 spine root of a live Episode (SPEC §5.7.1).
+def live_spine_state(store, episode_id: str, through_segment_id: Optional[str] = None) -> Tuple[Optional[str], Optional[int]]:
+    """The spine root of a live Episode and the seal version whose construction
+    produced it (SPEC §5.7.1).
 
-    The root the seal computes, taken now: ``compute_spine_root_sav2`` over the
-    ``hash_version`` 2 leaves of the Episode's non-ephemeral Segments — through
-    ``through_segment_id`` (inclusive) when given, else all of them. This is the
-    value a BranchPoint's ``spine_merkle_snapshot`` and a MergePoint's roots bind:
-    "the history it left from". An Episode has no stored spine hash until it
-    is sealed, so reading that (as before 2.2.0) gave "" for every live Episode
-    and left each such node unhashable under version 2.
+    The root the seal computes, taken now over the Episode's non-ephemeral
+    Segments — through ``through_segment_id`` (inclusive) when given, else all of
+    them. This is the value a BranchPoint's ``spine_merkle_snapshot`` and a
+    MergePoint's roots bind: "the history it left from".
 
-    None when there is no leaf to root (no non-ephemeral Segment, or an unknown
-    ``through_segment_id``) — the root of an empty list is undefined."""
-    from astp.core.seal_v2 import compute_spine_root_sav2, spine_leaf_hashes_v2
+    The version is 4 for a store that implements the 8.0.0 contract, or 3 for an
+    Episode there that seals under an earlier version (§5.8.2). For any
+    other store it is None: the node carries no label, which reads as 2.
+
+    The root is None when there is no leaf to root (no non-ephemeral Segment, or
+    an unknown ``through_segment_id``) — the root of an empty list is undefined."""
+    from astp.core.seal_v2 import SegmentSealInput, compute_spine_root_sav2, spine_leaf_hashes_v2
+    from astp.core.seal_v4 import compute_spine_root_sav4
 
     store = as_structural_store(store)
-    segments = store.spine_segments(str(episode_id))
+    records = as_record_store(store)
+    if records is None:
+        segments, version = store.spine_segments(str(episode_id)), None
+    else:
+        rows = records.segment_rows(UUID(str(episode_id)))
+        version = 4 if episode_seal_version(records, UUID(str(episode_id))).version == 4 else 3
+        segments = [r for r in rows if not r.ephemeral]
     if through_segment_id is not None:
         through = store.segment_sequence_index(str(through_segment_id))
         if through is None:
-            return None
+            return None, version
         segments = [seg for seg in segments if seg.sequence_index <= through]
-    leaves = spine_leaf_hashes_v2(segments)
-    return compute_spine_root_sav2(leaves) if leaves else None
+    if not segments:
+        return None, version
+    if version == 4:
+        return compute_spine_root_sav4(r.seal_input() for r in segments), version
+    if version == 3:
+        segments = [SegmentSealInput(**{f: getattr(r, f) for f in SegmentSealInput.model_fields}) for r in segments]
+    return compute_spine_root_sav2(spine_leaf_hashes_v2(segments)), version
+
+
+def live_spine_root(store, episode_id: str, through_segment_id: Optional[str] = None) -> Optional[str]:
+    """The root alone. See :func:`live_spine_state`."""
+    return live_spine_state(store, episode_id, through_segment_id)[0]
+
+
+def _member_hash(store, node) -> Optional[str]:
+    """What an 8.0.0 ledger entry ties itself to, computed before the node is
+    written. None for a store on an earlier version, whose entries hold node
+    identifiers.
+
+    This is also where a new node is refused in an Episode that seals under
+    version 1, whose root commits no structure (§5.8.2)."""
+    records = as_record_store(store)
+    if records is None:
+        return None
+    episode_id = next(getattr(node, f) for f in ("target_episode_id", "origin_episode_id", "episode_id") if getattr(node, f, None))
+    v = episode_seal_version(records, UUID(str(episode_id)), fix=True)
+    if v.version == 1 and not isinstance(node, BranchTerminusNode):        # an open branch may still be ended
+        raise EpisodeNotOnVersion4(f"Episode {episode_id} seals under version 1 ({v.why()}) and takes no further structural node")
+    return structural_member_hash(node)
 
 
 def create_branch(
@@ -203,7 +243,8 @@ def create_branch(
 
         # STEP 4: Capture spine Merkle snapshot — the live root through the
         # source Segment: the history the branch leaves from (SPEC §5.7.1).
-        spine_merkle_snapshot = live_spine_root(store, source_episode_id, source_segment_id) or ""
+        spine_merkle_snapshot, spine_root_version = live_spine_state(store, source_episode_id, source_segment_id)
+        spine_merkle_snapshot = spine_merkle_snapshot or ""
 
         # STEP 5: Create BranchPointNode
         branch_point = BranchPointNode(
@@ -217,6 +258,7 @@ def create_branch(
             trigger_context=trigger,
             initiated_by=initiator,
             spine_merkle_snapshot=spine_merkle_snapshot,
+            spine_root_version=spine_root_version,
         )
 
         # Compute content hash
@@ -239,6 +281,7 @@ def create_branch(
             branch_point.declared_by = initiator
 
         # STEP 6: Write BranchPointNode + BRANCH_ORIGIN edge
+        member = _member_hash(store, branch_point)
         store.write_branch_point(branch_point)
 
         # STEP 7: Write CognitiveDelta (as part of AuditRecord)
@@ -307,7 +350,7 @@ def create_branch(
         )
 
         # STEP 11: Write WIL entry
-        _write_branch_wil(store, source_episode_id, str(branch_point.branch_point_id), WILOperation.BRANCH_CREATE)
+        _write_branch_wil(store, source_episode_id, str(branch_point.branch_point_id), WILOperation.BRANCH_CREATE, post=member)
 
         logger.info(
             f"Branch created: {str(branch_point.branch_id)[:8]}... "
@@ -374,7 +417,8 @@ def abandon_branch(
 
         # STEP 2: Capture final branch state — the Episode's live spine root
         # at termination (HASH|NULL in the version 2 member; "" reads as NULL).
-        final_merkle_root = live_spine_root(store, episode_id) or ""
+        final_merkle_root, spine_root_version = live_spine_state(store, episode_id)
+        final_merkle_root = final_merkle_root or ""
 
         # Compute duration
         created_at_str = branch_point_data.get("timestamp_utc", "")
@@ -393,10 +437,12 @@ def abandon_branch(
             terminus_type=BranchTerminusType.ABANDONED,
             branch_point_hash=branch_point_hash,
             final_merkle_root=final_merkle_root,
+            spine_root_version=spine_root_version,
             duration_ms=duration_ms,
             abandonment_reason=abandonment_reason,
         )
 
+        member = _member_hash(store, terminus)
         store.write_branch_terminus(terminus)
 
         # STEP 4: Write CognitiveDelta + AuditRecord
@@ -447,7 +493,8 @@ def abandon_branch(
             pass
 
         # STEP 7: Write WIL entry
-        _write_branch_wil(store, episode_id, str(terminus.terminus_id), WILOperation.BRANCH_ABANDON)
+        _write_branch_wil(store, episode_id, str(terminus.terminus_id), WILOperation.BRANCH_ABANDON,
+                          pre=branch_point_hash, post=member)
 
         logger.info(
             f"Branch abandoned: {branch_id[:8]}... "
@@ -600,6 +647,7 @@ def create_fork(
             fork_points.append(fp)
 
         # STEP 5: Write all ForkPointNodes
+        members = [_member_hash(store, fp) for fp in fork_points]
         for fp in fork_points:
             store.write_fork_point(fp)
 
@@ -651,7 +699,12 @@ def create_fork(
         store.complete_intent(idempotency_key, str(fork_id))
 
         # STEP 8: WIL entry
-        _write_branch_wil(store, origin_episode_id, str(fork_id), WILOperation.FORK_CREATE)
+        if as_record_store(store) is None:
+            _write_branch_wil(store, origin_episode_id, str(fork_id), WILOperation.FORK_CREATE)
+        else:                                           # an entry names one record, so each sibling has its own
+            for fp, member in zip(fork_points, members):
+                _write_branch_wil(store, origin_episode_id, str(fp.fork_point_id), WILOperation.FORK_CREATE, post=member,
+                                   group=(str(fork_id), sibling_count))
 
         logger.info(
             f"Fork created: {str(fork_id)[:8]}... "
@@ -837,6 +890,7 @@ def create_departure_fork(
                 f"{dfp.spine_tip_hash_at_departure!r} != fork-episode tip "
                 f"{fork_ep.fork_origin_spine_tip_hash!r}"
             )
+        member = _member_hash(store, dfp)
         store.write_departure_fork_point(dfp)
 
         # STEP 6: two-phase fork_anchor_index — now the point exists on the origin spine,
@@ -895,7 +949,8 @@ def create_departure_fork(
 
         # STEP 8: intent complete + WIL entry
         store.complete_intent(idempotency_key, str(fork_id))
-        _write_branch_wil(store, origin_episode_id, str(fork_id), WILOperation.DEPARTURE_FORK_CREATE)
+        _write_branch_wil(store, origin_episode_id, str(fork_id) if member is None else str(dfp.fork_point_id),
+                          WILOperation.DEPARTURE_FORK_CREATE, post=member)
 
         logger.info(
             f"Departure fork created: {str(fork_id)[:8]}... "
@@ -1210,7 +1265,8 @@ def resolve_fork(
         )
         store.write_audit_record(audit)
 
-        _write_branch_wil(store, origin_episode_id, fork_id, WILOperation.FORK_RESOLVE)
+        # the audit record is written last, so its hash ties the entry to a whole resolution
+        _write_branch_wil(store, origin_episode_id, fork_id, WILOperation.FORK_RESOLVE, post=audit.record_hash)
 
         logger.info(
             f"Fork resolved: {fork_id[:8]}... "
@@ -1352,7 +1408,7 @@ def execute_merge(
         target_status, _ = target
         # The target's live root before the merge (a live Episode has no
         # stored spine hash; reading one refused every merge of live Episodes).
-        target_spine_hash = live_spine_root(store, target_episode_id)
+        target_spine_hash, target_root_version = live_spine_state(store, target_episode_id)
         if target_status not in ("ACTIVE", "PENDING_HITL"):
             logger.error(
                 f"Target episode not in ACTIVE state: {target_status}"
@@ -1364,7 +1420,10 @@ def execute_merge(
         source_merkle_root = bp_data.get("spine_merkle_snapshot", "") or ""
         # Prefer the source Episode's live root now; the branch-time snapshot
         # is the fallback when the source has no leaf to root.
-        source_merkle_root = live_spine_root(store, source_episode_id) or source_merkle_root
+        source_root_version = bp_data.get("spine_root_version")
+        live_root, live_version = live_spine_state(store, source_episode_id)
+        if live_root:
+            source_merkle_root, source_root_version = live_root, live_version
 
         target_merkle_root_pre = target_spine_hash
 
@@ -1466,6 +1525,8 @@ def execute_merge(
             source_merkle_root=source_merkle_root,
             target_merkle_root_pre=target_merkle_root_pre,
             target_merkle_root_post=target_merkle_root_post,
+            source_root_version=source_root_version,
+            target_root_version=target_root_version,
             common_ancestor_id=common_ancestor_id,
             conflict_segments=[c["segment_id"] for c in conflict_segments],
             resolution_artifacts=resolution_artifacts,
@@ -1484,6 +1545,7 @@ def execute_merge(
             merge_point.timestamp_utc.isoformat(),
             merge_point.parent_hash,
         )
+        member = _member_hash(store, merge_point)
         store.write_merge_point(merge_point)
 
         # STEP 10: Write BranchTerminusNode (terminus_type=MERGED)
@@ -1493,6 +1555,7 @@ def execute_merge(
             terminus_type=BranchTerminusType.MERGED,
             branch_point_hash=branch_point_hash,
             final_merkle_root=source_merkle_root,
+            spine_root_version=source_root_version,
             duration_ms=_compute_branch_duration_ms(bp_data.get("timestamp_utc", "")),
             merge_target_id=target_episode_id,
             merge_delta={
@@ -1568,7 +1631,8 @@ def execute_merge(
         store.write_audit_record(audit)
 
         _write_branch_wil(
-            store, target_episode_id, str(merge_point.merge_point_id), WILOperation.MERGE_EXECUTE
+            store, target_episode_id, str(merge_point.merge_point_id), WILOperation.MERGE_EXECUTE,
+            pre=target_merkle_root_pre, post=member,
         )
 
         logger.info(
@@ -1836,7 +1900,7 @@ def create_aside(
         )
         store.write_audit_record(audit)
 
-        _write_branch_wil(store, parent_episode_id, str(aside.aside_id), WILOperation.ASIDE_OPEN)
+        _write_branch_wil(store, parent_episode_id, str(aside.aside_id), WILOperation.ASIDE_OPEN, post=aside.content_hash)
 
         logger.info(
             f"Aside opened: {str(aside.aside_id)[:8]}... "
@@ -1979,7 +2043,8 @@ def close_aside(
         store.write_audit_record(audit)
 
         _write_branch_wil(
-            store, parent_episode_id, str(terminus.aside_terminus_id), WILOperation.ASIDE_CLOSE
+            store, parent_episode_id, str(terminus.aside_terminus_id), WILOperation.ASIDE_CLOSE,
+            pre=aside_data.get("content_hash"), post=terminus.final_content_hash,
         )
 
         if not reference_scan_passed:
@@ -2137,7 +2202,7 @@ def create_soliloquy(
         store.write_audit_record(audit)
 
         _write_branch_wil(
-            store, parent_episode_id, str(soliloquy.soliloquy_id), WILOperation.SOLILOQUY_INIT
+            store, parent_episode_id, str(soliloquy.soliloquy_id), WILOperation.SOLILOQUY_INIT, post=soliloquy.content_hash,
         )
 
         logger.info(
@@ -2294,7 +2359,7 @@ def conclude_soliloquy(
 
         _write_branch_wil(
             store, parent_episode_id, str(conclusion.conclusion_id),
-            WILOperation.SOLILOQUY_CONCLUDE,
+            WILOperation.SOLILOQUY_CONCLUDE, pre=sol_data.get("content_hash"), post=conclusion.conclusion_content_hash,
         )
 
         logger.info(
@@ -2321,7 +2386,8 @@ def conclude_soliloquy(
 
 
 def _write_branch_wil(
-    store, episode_id: str, node_id: str, operation: WILOperation
+    store, episode_id: str, node_id: str, operation: WILOperation, *, pre: Optional[str] = None, post: Optional[str] = None,
+    group: Tuple[Optional[str], Optional[int]] = (None, None),
 ) -> None:
     """Write a WIL entry for a branch operation.
 
@@ -2333,14 +2399,26 @@ def _write_branch_wil(
     failure. Since 5.1.0 the store failure raises too — a COMPLETE ledger entry
     is never written for a write that did not happen, and a ledger entry that
     cannot be written fails the operation that needed it (G-39).
+
+    ``pre`` and ``post`` are the hashes SPEC §12.6 names for the operation. They
+    reach a store that implements the 8.0.0 contract; an earlier one has no
+    place for them. The operation is Tier 2, so its entry is written once, complete.
     """
     store = as_structural_store(store)
     operation = WILOperation(operation)
 
     try:
-        from astp.core.branching import compute_branch_point_hash
         from uuid import uuid4
 
+        records = as_record_store(store)
+        if records is not None:
+            now = datetime.now(timezone.utc)
+            records.add_intent(LedgerEntry(
+                intent_id=uuid4(), operation=operation.value, episode_id=UUID(str(episode_id)), subject_id=node_id,
+                stores_involved=["authoritative_structural"], last_completed_store="authoritative_structural",
+                pre_state_hash=pre or None, post_state_hash=post, status="COMPLETE", initiated_at=now, completed_at=now, concluded_at=now,
+                group_id=group[0], group_size=group[1]))
+            return
         store.write_completed_wil_entry(
             intent_id=str(uuid4()),
             operation=operation.value,

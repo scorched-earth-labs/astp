@@ -131,3 +131,49 @@ def compute_leaf_hash_v2(
         (HASH, content_hash),
         (UUID_, parent_node_id),
     ])
+
+
+# ── hash_version 3 (8.0.0) ───────────────────
+
+LEAF_HASH_V3_PREFIX = b"LEAF_HASH:v3:"
+
+
+def compute_leaf_hash_v3(
+    node_id: UUID,
+    node_type: str,
+    schema_version: str,
+    sequence_index: int,
+    content_hash: str,
+    parent_node_id: Optional[UUID] = None,
+    *,
+    author_commitment: str,
+    author_salt_id: Optional[str] = None,
+    descriptor_hash: Optional[str] = None,
+    evidence_hash: Optional[str] = None,
+) -> str:
+    """Position-binding leaf hash, ``hash_version`` 3: the version 2 fields
+    unchanged, then who wrote the Segment and what was declared about the
+    reasoner that wrote it.
+
+    ``author_commitment`` is never NULL. A NULL ``author_salt_id`` says the
+    commitment is plain, which needs a descriptor to say the author is an agent
+    or a system. A NULL ``descriptor_hash`` or ``evidence_hash`` says none was
+    recorded."""
+    from astp.protocol.encoding import HASH, STRING, UINT, UUID_, hash_fields
+
+    if author_commitment is None:
+        raise ValueError("a version 3 leaf always has an author_commitment")
+    if author_salt_id is None and descriptor_hash is None:
+        raise ValueError("a plain author commitment needs a descriptor naming an agent or a system")
+    return hash_fields(LEAF_HASH_V3_PREFIX, [
+        (UUID_, node_id),
+        (STRING, node_type),
+        (STRING, schema_version),
+        (UINT, sequence_index),
+        (HASH, content_hash),
+        (UUID_, parent_node_id),
+        (HASH, author_commitment),
+        (HASH, author_salt_id),
+        (HASH, descriptor_hash),
+        (HASH, evidence_hash),
+    ])

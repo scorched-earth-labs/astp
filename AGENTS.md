@@ -33,8 +33,10 @@ astp/nodes/      Node-type instantiation (episode/, segment/). Each defines its 
 astp/core/       Episode-era schema, governance, WIL, branching, grouping,
                  cross-episode linking, workflow_execution (Layer 3), seal_v2
                  (5.0.0 seal constructions), context_v1 and context_operations
-                 (6.0.0 context commitment: constructions, and the operations over StructuralStore).
+                 (6.0.0 context commitment: constructions, and the operations over StructuralStore),
+                 seal_v4, codicil_v1, erasure_v2, ledger_v2, hitl_v3, layer3_v4 (8.0.0).
 astp/adapters/   ASTPAdapter + StructuralStore contracts; InMemoryStore implements both.
+                 RecordStoreV8 + Vault (8.0.0): a store that also implements RecordStoreV8 gets 8.0.0 records.
 ```
 
 **The namespace firewall is the most important invariant in the tree:** nothing under `astp/protocol/` imports from `astp/nodes/`. `tests/unit/protocol/test_namespace_firewall.py` enforces it, along with a second rule: `astp/protocol/` imports nothing from `astp/core/` or `astp/adapters/` either. If a change seems to need such an import, the symbol is in the wrong layer — move the symbol or rethink the design. Do not relax the test.

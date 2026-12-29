@@ -344,6 +344,7 @@ def reproduce_episode_root(
     structural_member_hashes: Iterable[str] = (),
     capture_posture: Optional[str] = None,
     context_entry_hashes: Iterable[str] = (),
+    excluded_leaf_hashes: Iterable[str] = (),
 ) -> str:
     """Recompute a sealed Episode root under the construction its
     ``spine_algorithm_version`` names (SPEC §5.7, §5.7.2, §9.3), given a spine
@@ -352,7 +353,11 @@ def reproduce_episode_root(
     Episode's UUID and the structural manifest; versions 0 and 1 bind neither.
     Version 3 (6.0.0, ``astp.core.context_v1``) adds the context
     manifest and needs ``capture_posture`` and the entry hashes. Unknown
-    versions are refused."""
+    versions are refused.
+
+    Version 4 (8.0.0, ``astp.core.seal_v4``) excludes by leaf: pass the
+    ``hash_version`` 3 leaf hashes of the EPHEMERAL Segments as
+    ``excluded_leaf_hashes``, and leave ``excluded_content_hashes`` empty."""
     if spine_algorithm_version in (0, 1):
         from astp.core.schema import compute_episode_root_hash, compute_exclusion_hash, compute_signal_manifest_hash
         return compute_episode_root_hash(spine_root, compute_signal_manifest_hash(list(signal_content_hashes)),
@@ -371,4 +376,15 @@ def reproduce_episode_root(
             signal_content_hashes=signal_content_hashes, excluded_content_hashes=excluded_content_hashes,
             structural_member_hashes=structural_member_hashes, capture_posture=capture_posture,
             context_entry_hashes=context_entry_hashes)
+    if spine_algorithm_version == 4:
+        from astp.core.context_v1 import compute_context_manifest_hash_v1, compute_episode_root_hash_v3
+        from astp.core.seal_v4 import compute_exclusion_hash_v3
+        if capture_posture is None:
+            raise ValueError("a version 4 root binds the capture posture: capture_posture is required")
+        if list(excluded_content_hashes):
+            raise ValueError("version 4 excludes by leaf hash: pass excluded_leaf_hashes")
+        return compute_episode_root_hash_v3(
+            episode_id if isinstance(episode_id, UUID) else UUID(str(episode_id)), spine_root,
+            compute_signal_manifest_hash_v2(signal_content_hashes), compute_structural_manifest_hash(structural_member_hashes),
+            compute_exclusion_hash_v3(excluded_leaf_hashes), compute_context_manifest_hash_v1(capture_posture, context_entry_hashes))
     raise ValueError(f"unknown spine_algorithm_version {spine_algorithm_version!r}")

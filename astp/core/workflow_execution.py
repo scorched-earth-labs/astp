@@ -424,12 +424,20 @@ _SKILL_INVOCATION_HASH_FIELDS: tuple[str, ...] = (
 )
 
 
+def _refuse_later_schema(node: BaseModel) -> None:
+    """These lists define nodes before 4.0.0. A 4.0.0 node commits to its
+    content instead of hashing it (``astp.core.layer3_v4``)."""
+    if int(node.schema_version.split(".")[0]) >= 4:
+        raise ValueError(f"schema_version {node.schema_version} is not hashed by this construction")
+
+
 def compute_workflow_declaration_content_hash(node: WorkflowDeclaration) -> str:
     """SHA3-256 of the WorkflowDeclaration canonical preimage.
 
     Excludes status, status_updated_at, error_detail (the mutation
     surface per §4, §9 L3-I4). Excludes content_hash itself.
     """
+    _refuse_later_schema(node)
     return hash_preimage(node, _WORKFLOW_DECLARATION_HASH_FIELDS)
 
 
@@ -439,6 +447,7 @@ def compute_execution_node_content_hash(node: ExecutionNode) -> str:
     Includes every field except content_hash itself. ExecutionNode is
     fully immutable (§9 L3-I3), so the entire field set commits.
     """
+    _refuse_later_schema(node)
     return hash_preimage(node, _EXECUTION_NODE_HASH_FIELDS)
 
 
@@ -449,6 +458,7 @@ def compute_skill_invocation_content_hash(node: SkillInvocation) -> str:
     itself. Populating registry_id later via Skill Registry backfill MUST
     NOT invalidate the hash.
     """
+    _refuse_later_schema(node)
     return hash_preimage(node, _SKILL_INVOCATION_HASH_FIELDS)
 
 
